@@ -90,6 +90,7 @@ import com.example.data.model.foreignDistrictResidentsAt
 import com.example.data.model.foreignSpotsForRoute
 import com.example.data.model.modaShopkeeper
 import com.example.data.model.shopkeepersForFerryRoute
+import com.example.data.model.shopkeepersForForeignRoute
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.EditorialSerif
 import com.example.ui.theme.InkMuted
@@ -954,6 +955,23 @@ private fun ForeignDistrictMapCanvas(
             }
             drawCircle(color = dotColor, radius = radius, center = rp)
             drawCircle(color = Color.White, radius = radius, center = rp, style = Stroke(1f))
+        }
+
+        // Named local baker / shopkeeper apron badge
+        for (keeper in shopkeepersForForeignRoute(route)) {
+            val kp = toScreen(keeper.x, keeper.z)
+            val s = if (compact) 5.6f else 8.8f
+            drawRect(
+                color = Color(0xFF2E8B57),
+                topLeft = Offset(kp.x - s * 0.5f, kp.y - s * 0.5f),
+                size = Size(s, s)
+            )
+            drawRect(
+                color = Color.White,
+                topLeft = Offset(kp.x - s * 0.5f, kp.y - s * 0.5f),
+                size = Size(s, s),
+                style = Stroke(1.2f)
+            )
         }
 
         if (showPlayer) {

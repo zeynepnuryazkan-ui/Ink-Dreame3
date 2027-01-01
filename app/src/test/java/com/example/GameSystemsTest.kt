@@ -522,11 +522,11 @@ class GameSystemsTest {
     }
 
     @Test
-    fun `all six bakkal amca shopkeepers stand clear of walls inside bounds with loyalty discounts`() {
+    fun `all ten bakkal and foreign shopkeepers stand clear of walls inside bounds with loyalty discounts`() {
         val all = com.example.data.model.ALL_SHOPKEEPERS
-        assertEquals(6, all.size)
-        assertEquals(6, all.map { it.id }.toSet().size)
-        assertEquals(6, all.map { it.shopId }.toSet().size)
+        assertEquals(10, all.size)
+        assertEquals(10, all.map { it.id }.toSet().size)
+        assertEquals(10, all.map { it.shopId }.toSet().size)
 
         // Moda's Rıza Amca stands north of the sea and south of Moda Bakkalı wall
         val moda = com.example.data.model.modaShopkeeper()
@@ -551,6 +551,28 @@ class GameSystemsTest {
                 assertFalse("${keeper.name} clips into ${s.id}", inside)
             }
             assertEquals(keeper.id, com.example.data.model.shopkeeperForShopId(keeper.shopId)?.id)
+        }
+
+        // Each foreign country's shopkeeper stands clear of solid walls with 6 regional products
+        val foreignSpecialtyIds = mutableSetOf<String>()
+        for (route in com.example.data.model.InternationalTrainRoute.entries) {
+            val keepers = com.example.data.model.shopkeepersForForeignRoute(route)
+            assertEquals("Expected 1 shopkeeper in ${route.name}", 1, keepers.size)
+            val keeper = keepers.first()
+            val bounds = com.example.data.model.foreignDistrictBounds(route)
+            assertTrue(
+                "${keeper.name} outside ${route.name} bounds",
+                keeper.x in bounds.minX..bounds.maxX && keeper.z in bounds.minZ..bounds.maxZ
+            )
+            val solid = com.example.data.model.foreignSpotsForRoute(route).filter { !it.isWalkable }
+            solid.forEach { s ->
+                val inside = keeper.x in (s.x - s.width * 0.5f)..(s.x + s.width * 0.5f) &&
+                    keeper.z in (s.z - s.depth * 0.5f)..(s.z + s.depth * 0.5f)
+                assertFalse("${keeper.name} clips into ${s.id}", inside)
+            }
+            val products = com.example.data.model.productsForForeignShopkeeper(keeper)
+            assertEquals(6, products.size)
+            assertTrue("Unique specialty expected for ${route.name}", foreignSpecialtyIds.add(products.first().id))
         }
 
         // Loyalty tier progression and discounts

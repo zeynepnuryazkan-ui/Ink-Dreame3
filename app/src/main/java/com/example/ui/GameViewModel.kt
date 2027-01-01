@@ -117,6 +117,7 @@ import com.example.data.model.foreignSpotsForRoute
 import com.example.data.model.groceryProductsForFerrySpot
 import com.example.data.model.modaBakkalProducts
 import com.example.data.model.modaShopkeeper
+import com.example.data.model.productsForForeignShopkeeper
 import com.example.data.model.shopkeeperForShopId
 import com.example.data.model.shopkeeperLoyaltyTier
 import com.example.data.model.resolveFurnitureCollision
@@ -5250,14 +5251,27 @@ class GameViewModel(
 
     fun openShopFromShopkeeper(keeper: ShopkeeperSpec) {
         _selectedShopkeeper.value = null
+        val fRoute = keeper.foreignRoute
         val route = keeper.ferryRoute
-        if (route == null) {
-            openModaBakkal()
-        } else {
-            val spot = ferrySpotsForRoute(route).firstOrNull { it.id == keeper.shopId }
-            if (spot != null) {
-                openFerryBakkal(spot)
+        when {
+            fRoute != null -> {
+                val spot = foreignSpotsForRoute(fRoute).firstOrNull { it.id == keeper.shopId }
+                _activeBakkalShop.value = ActiveBakkalShop(
+                    shopId = keeper.shopId,
+                    title = spot?.title ?: keeper.shopTitle,
+                    subtitle = spot?.subtitle ?: "${fRoute.cityTitle} · ${fRoute.countryLabel}",
+                    districtLabel = keeper.districtLabel,
+                    products = productsForForeignShopkeeper(keeper),
+                    shopkeeper = keeper
+                )
             }
+            route != null -> {
+                val spot = ferrySpotsForRoute(route).firstOrNull { it.id == keeper.shopId }
+                if (spot != null) {
+                    openFerryBakkal(spot)
+                }
+            }
+            else -> openModaBakkal()
         }
     }
 

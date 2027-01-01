@@ -17,6 +17,7 @@ import com.example.data.model.foreignSpotsForRoute
 import com.example.data.model.ShopkeeperSpec
 import com.example.data.model.modaShopkeeper
 import com.example.data.model.shopkeepersForFerryRoute
+import com.example.data.model.shopkeepersForForeignRoute
 import com.example.data.model.HOME_GRID_COLS
 import com.example.data.model.HOME_GRID_ROWS
 import com.example.data.model.HOME_LOT_CENTER_X
@@ -447,18 +448,23 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             }
         }
 
-        // 4e. Named Bakkal Amca & Esnaf shopkeepers standing beside produce crates with bib aprons
+        // 4e. Named Bakkal Amca & Esnaf shopkeepers standing beside produce crates / bakeries with bib aprons
         val visibleShopkeepers = when {
-            snap.dockedForeignRoute != null -> emptyList()
+            snap.dockedForeignRoute != null -> shopkeepersForForeignRoute(snap.dockedForeignRoute)
             snap.dockedFerryRoute != null -> shopkeepersForFerryRoute(snap.dockedFerryRoute)
             else -> listOf(modaShopkeeper())
         }
-        val currentResidents = snap.dockedFerryRoute?.let { ferryDistrictResidentsAt(it, snap.timeSec) } ?: emptyList()
+        val currentResidents = when {
+            snap.dockedForeignRoute != null -> foreignDistrictResidentsAt(snap.dockedForeignRoute, snap.timeSec)
+            snap.dockedFerryRoute != null -> ferryDistrictResidentsAt(snap.dockedFerryRoute, snap.timeSec)
+            else -> emptyList()
+        }
         for (keeper in visibleShopkeepers) {
             val playerNear = hypot(snap.playerX - keeper.x, snap.playerZ - keeper.z) < 4.2f
             val npcNear = snap.simNpcs.any { hypot(it.posX - keeper.x, it.posZ - keeper.z) < 3.6f }
             val residentNear = currentResidents.any {
-                it.currentShopId == keeper.shopId && hypot(it.x - keeper.x, it.z - keeper.z) < 3.6f
+                (it.currentShopId == keeper.shopId || hypot(it.x - keeper.x, it.z - keeper.z) < 3.4f) &&
+                    hypot(it.x - keeper.x, it.z - keeper.z) < 3.6f
             }
             val isGreeting = playerNear || npcNear || residentNear
             val keeperAppear = SimAppearanceParams(
@@ -479,7 +485,7 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             simRenderer.drawSim(
                 vpMatrix = vpMatrix,
                 x = keeper.x,
-                y = if (snap.dockedFerryRoute != null) 0.08f else 0.05f,
+                y = if (snap.dockedFerryRoute != null || snap.dockedForeignRoute != null) 0.08f else 0.05f,
                 z = keeper.z,
                 facingRad = keeper.facing,
                 appearance = keeperAppear,
@@ -572,9 +578,9 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
         }
         if (bestNpc != null) return RayPickResult.PickedSim(bestNpc)
 
-        // Named Bakkal Amca & Esnaf shopkeepers
+        // Named Bakkal Amca & Esnaf shopkeepers (Moda, ferry districts, and foreign cities)
         val shopkeepersForPick = when {
-            snap.dockedForeignRoute != null -> emptyList()
+            snap.dockedForeignRoute != null -> shopkeepersForForeignRoute(snap.dockedForeignRoute)
             snap.dockedFerryRoute != null -> shopkeepersForFerryRoute(snap.dockedFerryRoute)
             else -> listOf(modaShopkeeper())
         }
