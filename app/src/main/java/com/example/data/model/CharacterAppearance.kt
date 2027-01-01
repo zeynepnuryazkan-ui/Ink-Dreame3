@@ -162,54 +162,66 @@ enum class StudioCameraPreset(
 
 // Expanded Realistic Palettes
 val EXTENDED_SKIN_TONES = listOf(
-    "#F6DFD2", // Porcelain cool ivory (reference look)
-    "#F2CCB4", // Fair warm peach
-    "#E4B490", // Light neutral olive
-    "#D1976E", // Medium golden tan
-    "#B67850", // Warm caramel
-    "#8D5538", // Rich bronze
-    "#5E3824"  // Deep espresso
+    "#F7E3D8", // Porselen fildişi
+    "#F6DFD2", // Soğuk fildişi (referans)
+    "#F2CCB4", // Ilık şeftali buğday
+    "#E8BA9A", // Akdeniz buğdayı
+    "#E4B490", // Nötr açık kumral
+    "#D89E76", // Sıcak bal esmer
+    "#D1976E", // Altın bronz
+    "#B67850", // Sıcak karamel
+    "#8D5538", // Derin bronz
+    "#5E3824"  // Zengin espresso
 )
 
 val EXTENDED_HAIR_COLORS = listOf(
-    "#4A1F23", // Dark burgundy / mahogany (reference look)
-    "#1B1717", // Jet black
-    "#35231B", // Espresso brown
-    "#6B432A", // Warm chestnut
-    "#8E3A2E", // Copper auburn
-    "#C49354", // Honey blonde
-    "#DFD2BA", // Platinum blonde
-    "#7C7D82"  // Silver ash
+    "#4A1F23", // Koyu bordo / maun (referans)
+    "#1B1717", // Kuzguni siyah
+    "#2C201C", // Koyu kahve
+    "#35231B", // Espresso kahve
+    "#4D3325", // Çikolata kestane
+    "#6B432A", // Sıcak fındık
+    "#8E3A2E", // Bakır kızıl
+    "#A66838", // Sıcak kumral
+    "#C49354", // Bal sarısı
+    "#DFD2BA", // Platin sarısı
+    "#7C7D82", // Gümüş kül
+    "#223348"  // Gece mavisi yansımalı
 )
 
 val EXTENDED_EYE_COLORS = listOf(
-    "#523E28", // Warm hazel amber (reference look)
-    "#3B2D22", // Deep brown
-    "#2F6E5D", // Emerald green
-    "#3B6B9B", // Ocean blue
-    "#6B7C88", // Slate grey
-    "#221C1A"  // Obsidian
+    "#523E28", // Sıcak ela kehribar (referans)
+    "#3B2D22", // Derin kahverengi
+    "#1E1B18", // Kömür siyahı
+    "#2F6E5D", // Zümrüt yeşili
+    "#3B6B9B", // Ege mavisi
+    "#4F8A8B", // Turkuaz deniz
+    "#6B7C88", // Duman grisi
+    "#7A5A38"  // Altın bal
 )
 
 val LIP_COLORS = listOf(
-    "#7A2E2E", // Deep brick / berry gloss (reference look)
-    "#B46260", // Natural rose
-    "#C97E6B", // Soft peach nude
-    "#9C6A5B", // Warm terracotta nude
-    "#6B2C3B", // Dark plum
-    "#D6948A"  // Soft bare pink
+    "#7A2E2E", // Deep brick / berry gloss (referans)
+    "#B46260", // Doğal gül kurusu
+    "#C97E6B", // Sıcak şeftali nude
+    "#9C6A5B", // Terracotta nude
+    "#6B2C3B", // Koyu erik
+    "#D6948A"  // Duru pembe
 )
 
 val EXTENDED_OUTFIT_COLORS = listOf(
-    "#3B3E31", // Olive charcoal knit (reference cardigan)
-    "#EAE5DD", // Soft ivory (reference crop)
-    "#2D3B4E", // Washed indigo denim
-    "#A84A35", // Kadıköy terracotta
-    "#2F6E7E", // Marmara teal
-    "#1E2D3D", // Midnight navy
-    "#4F6F61", // Moda sage
-    "#7A4A5C", // Plum wine
-    "#1D1D22"  // Classic black
+    "#3B3E31", // Zeytin yeşili triko (referans)
+    "#EAE5DD", // Kırık beyaz fildişi
+    "#2D3B4E", // Yıkanmış indigo denim
+    "#1A222E", // Gece mavisi
+    "#A84A35", // Kadıköy kiremit
+    "#8B3A4A", // Bordo şarap
+    "#2F6E7E", // Marmara turkuaz
+    "#4F6F61", // Moda adaçayı
+    "#5A4D41", // Sıcak vizon
+    "#D4A373", // Sıcak karamel camel
+    "#1D1D22", // Asil siyah
+    "#7D6B8D"  // Lavanta külü
 )
 
 val EXTENDED_HAIR_STYLES = listOf(
@@ -217,12 +229,14 @@ val EXTENDED_HAIR_STYLES = listOf(
     "Perçemli Uzun" to "BANGS",
     "Uzun Katlı" to "LONG",
     "İpek Düz" to "STRAIGHT",
+    "Zarif Dalgalı Bob" to "WAVY_BOB",
+    "Modern Pompadour" to "POMPADOUR",
     "Örgü" to "BRAIDS",
     "Yüksek Topuz" to "BUN",
     "Kıvırcık" to "CURLY",
     "At Kuyruğu" to "PONYTAIL",
     "Küt / Bob" to "BOB",
-    "Kısa Kesim" to "SHORT",
+    "Kısa Klasik" to "SHORT",
     "Modern Fade" to "FADE",
     "Hacimli Afro" to "AFRO"
 )
@@ -401,6 +415,150 @@ fun buildPresetAppearances(): List<CharacterPreset> = listOf(
             necklaceStyle = NecklaceStyle.PEARL.name,
             earringStyle = EarringStyle.HOOPS.name,
             ringAccessory = RingAccessory.GOLD_RINGS.name
+        )
+    ),
+    CharacterPreset(
+        id = "kadikoy_writer",
+        title = "Kadıköy Yazarı (Barista)",
+        subtitle = "Pompadour fındık saç, kirli sakal, vizon hırka & vintage jean",
+        gender = GenderIdentity.MAN,
+        bodyFrame = BodyFrame.MASCULINE,
+        appearance = com.example.ui.gl.SimAppearanceParams(
+            skinTone = "#E8BA9A",
+            hairStyle = "POMPADOUR",
+            hairColor = "#6B432A",
+            eyeColor = "#523E28",
+            outfitStyle = "TRENCH",
+            outfitColor = "#5A4D41",
+            glassesOn = false,
+            bodyHeight = 1.03f,
+            bodyBuild = 1.02f,
+            shoulderWidth = 1.08f,
+            faceRoundness = 0.98f,
+            genderFrame = BodyFrame.MASCULINE.name,
+            facialHair = "STUBBLE",
+            eyeShape = EyeShape.ALMOND.name,
+            noseShape = NoseShape.STRAIGHT.name,
+            noseSize = 0.98f,
+            lipShape = LipShape.NATURAL.name,
+            lipColor = "#B46260",
+            eyebrowShape = EyebrowShape.FEATHERED.name,
+            jawShape = JawShape.DIAMOND.name,
+            cheekboneProminence = 1.10f,
+            skinDetail = SkinDetail.NATURAL.name,
+            hairLength = HairLength.SHORT.name,
+            hairTexture = HairTexture.WAVY.name,
+            waistWidth = 0.94f,
+            hipWidth = 0.96f,
+            armLength = 1.02f,
+            legLength = 1.02f,
+            chestSize = 1.04f,
+            topStyle = TopStyle.CARDIGAN_LAYER.name,
+            topColor = "#5A4D41",
+            bottomStyle = BottomStyle.SLIM_JEANS.name,
+            bottomColor = "#2D3B4E",
+            shoeStyle = ShoeStyle.BOOTS.name,
+            bagStyle = BagStyle.CROSSBODY.name,
+            piercingStyle = PiercingStyle.NONE.name,
+            necklaceStyle = NecklaceStyle.GOLD_CHAIN.name,
+            earringStyle = EarringStyle.NONE.name,
+            ringAccessory = RingAccessory.SILVER_RINGS.name
+        )
+    ),
+    CharacterPreset(
+        id = "nisantasi_chic",
+        title = "Nişantaşı Zarafeti (Zeynep)",
+        subtitle = "İpek düz kuzguni saç, zarif blazer, inci kolye & altın küpeler",
+        gender = GenderIdentity.WOMAN,
+        bodyFrame = BodyFrame.FEMININE,
+        appearance = com.example.ui.gl.SimAppearanceParams(
+            skinTone = "#F7E3D8",
+            hairStyle = "STRAIGHT",
+            hairColor = "#1B1717",
+            eyeColor = "#3B2D22",
+            outfitStyle = "BLAZER",
+            outfitColor = "#1D1D22",
+            glassesOn = false,
+            bodyHeight = 1.02f,
+            bodyBuild = 0.94f,
+            shoulderWidth = 0.94f,
+            faceRoundness = 0.97f,
+            genderFrame = BodyFrame.FEMININE.name,
+            facialHair = "NONE",
+            eyeShape = EyeShape.UPTURNED.name,
+            noseShape = NoseShape.BUTTON.name,
+            noseSize = 0.94f,
+            lipShape = LipShape.HEART.name,
+            lipColor = "#7A2E2E",
+            eyebrowShape = EyebrowShape.ARCHED.name,
+            jawShape = JawShape.HEART.name,
+            cheekboneProminence = 1.14f,
+            skinDetail = SkinDetail.BLUSH_CONTOUR.name,
+            hairLength = HairLength.LONG.name,
+            hairTexture = HairTexture.STRAIGHT.name,
+            waistWidth = 0.86f,
+            hipWidth = 1.02f,
+            armLength = 1.0f,
+            legLength = 1.06f,
+            chestSize = 1.02f,
+            topStyle = TopStyle.BLAZER.name,
+            topColor = "#1D1D22",
+            bottomStyle = BottomStyle.TROUSERS.name,
+            bottomColor = "#EAE5DD",
+            shoeStyle = ShoeStyle.LOAFER.name,
+            bagStyle = BagStyle.TOTE.name,
+            piercingStyle = PiercingStyle.NONE.name,
+            necklaceStyle = NecklaceStyle.PEARL.name,
+            earringStyle = EarringStyle.HOOPS.name,
+            ringAccessory = RingAccessory.GOLD_RINGS.name
+        )
+    ),
+    CharacterPreset(
+        id = "bosphorus_poet",
+        title = "Boğaziçi Şairi (Caner)",
+        subtitle = "Dalgalı çikolata saç, trençkot, entelektüel gözlük & deri bot",
+        gender = GenderIdentity.MAN,
+        bodyFrame = BodyFrame.MASCULINE,
+        appearance = com.example.ui.gl.SimAppearanceParams(
+            skinTone = "#E4B490",
+            hairStyle = "WAVY",
+            hairColor = "#4D3325",
+            eyeColor = "#2F6E5D",
+            outfitStyle = "TRENCH",
+            outfitColor = "#A84A35",
+            glassesOn = true,
+            bodyHeight = 1.04f,
+            bodyBuild = 1.0f,
+            shoulderWidth = 1.08f,
+            faceRoundness = 0.98f,
+            genderFrame = BodyFrame.MASCULINE.name,
+            facialHair = "STUBBLE",
+            eyeShape = EyeShape.DEEP_SET.name,
+            noseShape = NoseShape.STRAIGHT.name,
+            noseSize = 1.0f,
+            lipShape = LipShape.NATURAL.name,
+            lipColor = "#B46260",
+            eyebrowShape = EyebrowShape.STRAIGHT.name,
+            jawShape = JawShape.OVAL.name,
+            cheekboneProminence = 1.06f,
+            skinDetail = SkinDetail.NATURAL.name,
+            hairLength = HairLength.MEDIUM.name,
+            hairTexture = HairTexture.WAVY.name,
+            waistWidth = 0.96f,
+            hipWidth = 0.96f,
+            armLength = 1.0f,
+            legLength = 1.02f,
+            chestSize = 1.02f,
+            topStyle = TopStyle.TRENCH.name,
+            topColor = "#A84A35",
+            bottomStyle = BottomStyle.WIDE_JEANS.name,
+            bottomColor = "#2D3B4E",
+            shoeStyle = ShoeStyle.BOOTS.name,
+            bagStyle = BagStyle.CROSSBODY.name,
+            piercingStyle = PiercingStyle.NONE.name,
+            necklaceStyle = NecklaceStyle.NONE.name,
+            earringStyle = EarringStyle.NONE.name,
+            ringAccessory = RingAccessory.SILVER_RINGS.name
         )
     )
 )

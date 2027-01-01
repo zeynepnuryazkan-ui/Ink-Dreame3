@@ -674,16 +674,13 @@ data class LocalAccountSummary(
 )
 
 enum class GenderIdentity(val label: String, val icon: String, val pronoun: String) {
-    WOMAN("Kadın", "♀", "O (Kadınsı)"),
-    MAN("Erkek", "♂", "O (Erkeksi)"),
-    NON_BINARY("Non-Binary", "⚧", "Onlar / O"),
-    FLUID("Akışkan / Nötr", "✧", "O")
+    WOMAN("Kadın", "♀", "O (Kadın)"),
+    MAN("Erkek", "♂", "O (Erkek)")
 }
 
 enum class BodyFrame(val label: String, val desc: String) {
     FEMININE("Kadınsı Hatlar", "Zarif omuzlar ve kavisli bel"),
-    MASCULINE("Erkeksi Hatlar", "Geniş omuzlar ve düz gövde"),
-    ANDROGYNOUS("Androjen / Nötr", "Dengeli ve nötr hatlar")
+    MASCULINE("Erkeksi Hatlar", "Geniş omuzlar ve düz gövde")
 }
 
 enum class ClothingPreference(val label: String) {

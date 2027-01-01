@@ -177,10 +177,7 @@ fun CharacterCreatorScreen(
     var appear by remember(editingProfile?.id, initGender) {
         mutableStateOf(
             editingProfile?.toAppearanceParams() ?: when (initGender) {
-                GenderIdentity.MAN -> presets[1].appearance
-                GenderIdentity.NON_BINARY, GenderIdentity.FLUID -> buildReferenceFashionIconAppearance().copy(
-                    genderFrame = BodyFrame.ANDROGYNOUS.name
-                )
+                GenderIdentity.MAN -> presets.firstOrNull { it.gender == GenderIdentity.MAN }?.appearance ?: presets[1].appearance
                 GenderIdentity.WOMAN -> buildReferenceFashionIconAppearance()
             }
         )
@@ -510,6 +507,7 @@ fun CharacterCreatorScreen(
                         modifier = Modifier.horizontalScroll(rememberScrollState())
                     ) {
                         presets.forEach { preset ->
+                            val isSel = appear == preset.appearance
                             Surface(
                                 onClick = {
                                     gender = preset.gender
@@ -521,14 +519,39 @@ fun CharacterCreatorScreen(
                                     appear = preset.appearance
                                 },
                                 shape = RoundedCornerShape(14.dp),
-                                color = SurfaceWhite,
-                                border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.7f)),
+                                color = if (isSel) ParchmentWarm else SurfaceWhite,
+                                border = BorderStroke(if (isSel) 2.dp else 1.dp, if (isSel) Terracotta else BrassGold.copy(alpha = 0.7f)),
                                 modifier = Modifier
-                                    .width(198.dp)
+                                    .width(215.dp)
                                     .testTag("preset_${preset.id}")
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(preset.title, style = MaterialTheme.typography.labelLarge, color = InkNavy, fontWeight = FontWeight.Bold)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = preset.title,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = InkNavy,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = if (preset.gender == GenderIdentity.WOMAN) Terracotta.copy(alpha = 0.14f) else MarmaraTeal.copy(alpha = 0.14f)
+                                        ) {
+                                            Text(
+                                                text = "${preset.gender.icon} ${preset.gender.label}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (preset.gender == GenderIdentity.WOMAN) Terracotta else MarmaraTeal,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
                                     Text(preset.subtitle, style = MaterialTheme.typography.labelSmall, color = InkMuted, maxLines = 2)
                                 }
                             }
@@ -588,20 +611,11 @@ fun CharacterCreatorScreen(
                                                 facialHair = if (appear.facialHair == "NONE") "STUBBLE" else appear.facialHair,
                                                 bodyHeight = 1.05f,
                                                 shoulderWidth = 1.10f,
-                                                hairStyle = if (appear.hairStyle in setOf("WAVY", "LONG", "BUN", "BOB")) "FADE" else appear.hairStyle
+                                                hairStyle = if (appear.hairStyle in setOf("WAVY", "LONG", "BUN", "BOB")) "POMPADOUR" else appear.hairStyle
                                             )
                                             if (fullName == "Elif Yılmaz" || fullName == "Yazar") {
                                                 fullName = "Kerem Kaya"; penName = "Kerem"
                                             }
-                                        }
-                                        GenderIdentity.NON_BINARY, GenderIdentity.FLUID -> {
-                                            clothingPreference = ClothingPreference.EVERYTHING
-                                            appear = appear.copy(
-                                                genderFrame = BodyFrame.ANDROGYNOUS.name,
-                                                facialHair = "NONE",
-                                                bodyHeight = 1.0f,
-                                                shoulderWidth = 1.0f
-                                            )
                                         }
                                     }
                                 },

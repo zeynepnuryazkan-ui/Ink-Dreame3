@@ -824,6 +824,30 @@ internal class SimHeadAndHairRenderer(
                 Matrix.scaleM(partMat, 0, 0.102f * faceR, 0.042f, 0.095f)
                 shader.drawMesh(meshes.sphere, vpMatrix, partMat, hairHi, specular = 0.30f)
             }
+            "POMPADOUR" -> {
+                copyMat(partMat, headMat)
+                Matrix.translateM(partMat, 0, 0f, 0.088f, 0.010f)
+                Matrix.scaleM(partMat, 0, 0.126f * faceR, 0.062f, 0.136f)
+                shader.drawMesh(meshes.capsule, vpMatrix, partMat, hairDark, specular = 0.28f)
+                copyMat(partMat, headMat)
+                Matrix.translateM(partMat, 0, 0f, 0.122f, 0.046f)
+                Matrix.rotateM(partMat, 0, -14f, 1f, 0f, 0f)
+                Matrix.scaleM(partMat, 0, 0.106f * faceR * volumeMult, 0.056f, 0.112f * volumeMult)
+                shader.drawMesh(meshes.hairLock, vpMatrix, partMat, hairHi, specular = 0.34f, rimStrength = 0.22f)
+            }
+            "WAVY_BOB" -> {
+                copyMat(partMat, swayMat)
+                Matrix.translateM(partMat, 0, 0f, -0.018f, -0.040f)
+                Matrix.scaleM(partMat, 0, 0.215f * faceR * volumeMult, 0.21f * lenMult, 0.148f)
+                shader.drawMesh(meshes.hairCurtainWave, vpMatrix, partMat, hairDark, specular = 0.30f, rimStrength = 0.22f)
+                for (side in floatArrayOf(-1f, 1f)) {
+                    copyMat(partMat, swayMat)
+                    Matrix.translateM(partMat, 0, side * 0.078f * faceR, -0.024f, 0.030f)
+                    Matrix.rotateM(partMat, 0, side * -7f, 0f, 0f, 1f)
+                    Matrix.scaleM(partMat, 0, 0.056f, 0.18f * lenMult, 0.068f)
+                    shader.drawMesh(meshes.hairLock, vpMatrix, partMat, hairHi, specular = 0.34f, rimStrength = 0.24f)
+                }
+            }
             else -> { // SHORT
                 copyMat(partMat, headMat)
                 Matrix.translateM(partMat, 0, 0f, 0.086f, 0.024f)

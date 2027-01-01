@@ -305,12 +305,12 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
         // 4. Autonomous NPC Sims + Spouse + Child
         for (npc in snap.simNpcs) {
             val npcGenderFrame = when {
-                npc.isChild -> "ANDROGYNOUS"
+                npc.isChild -> "FEMININE"
                 npc.npcId in listOf("npc_defne", "npc_zeynep") -> "FEMININE"
                 npc.npcId in listOf("npc_mert", "npc_caner") -> "MASCULINE"
-                npc.npcId == "npc_emre" -> "ANDROGYNOUS"
+                npc.npcId == "npc_emre" -> "MASCULINE"
                 npc.outfitStyle == "DRESS" -> "FEMININE"
-                else -> "ANDROGYNOUS"
+                else -> "MASCULINE"
             }
             val npcFacialHair = when (npc.npcId) {
                 "npc_mert" -> "BEARD"
@@ -408,7 +408,7 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                     bodyBuild = 1.0f,
                     shoulderWidth = 1.0f,
                     faceRoundness = 1.0f,
-                    genderFrame = "ANDROGYNOUS",
+                    genderFrame = if (res.outfitStyle == "DRESS") "FEMININE" else "MASCULINE",
                     facialHair = "NONE"
                 )
                 simRenderer.drawSim(
@@ -448,7 +448,7 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                     bodyBuild = 1.0f,
                     shoulderWidth = 1.0f,
                     faceRoundness = 1.0f,
-                    genderFrame = "ANDROGYNOUS",
+                    genderFrame = if (res.outfitStyle == "DRESS") "FEMININE" else "MASCULINE",
                     facialHair = "NONE"
                 )
                 simRenderer.drawSim(

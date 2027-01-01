@@ -140,14 +140,14 @@ class GameSystemsTest {
                 username = "hakim_test",
                 displayName = "Zeynep Hakim",
                 password = "secret123",
-                preferredGender = GenderIdentity.NON_BINARY.name
+                preferredGender = GenderIdentity.WOMAN.name
             )
             assertTrue(reg.isSuccess)
             val uid = reg.getOrThrow()
 
             val acc = repo.getAccountSummary(uid)
             assertNotNull(acc)
-            assertEquals(GenderIdentity.NON_BINARY.name, acc?.preferredGender)
+            assertEquals(GenderIdentity.WOMAN.name, acc?.preferredGender)
 
             val profile = PlayerProfile(
                 id = uid,
@@ -165,7 +165,7 @@ class GameSystemsTest {
             repo.createProfile(profile)
             val saved = repo.observeProfile(uid).first()
             assertNotNull(saved)
-            assertEquals(GenderIdentity.NON_BINARY.name, saved?.gender)
+            assertEquals(GenderIdentity.WOMAN.name, saved?.gender)
             assertEquals(24000L, saved?.spouseMoney)
             assertTrue(saved?.prenupSigned == true)
             assertEquals(4, saved?.homeTier)
