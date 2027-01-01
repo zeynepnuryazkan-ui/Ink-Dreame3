@@ -1671,4 +1671,17 @@ val CAFE_MENU_ITEMS: List<CoffeeMenuItem> = listOf(
     )
 )
 
+data class HomeRecipe(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val iconEmoji: String,
+    val accentHex: String,
+    val hungerGain: Int,
+    val energyGain: Int,
+    val inspirationGain: Int,
+    val durationSec: Float,
+    val isStove: Boolean
+)
+
 

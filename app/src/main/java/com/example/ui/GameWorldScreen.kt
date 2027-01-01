@@ -108,8 +108,10 @@ import com.example.data.model.TrainCarArea
 import com.example.data.model.computeSimMood
 import com.example.data.model.computeWritingMoodBonus
 import com.example.data.model.CAFE_MENU_ITEMS
+import com.example.data.model.HomeRecipe
 import com.example.data.model.isInsideHouse
 import com.example.ui.panels.CafeMenuSheet
+import com.example.ui.panels.HomeKitchenSheet
 import com.example.ui.gl.SimsGLSurfaceView
 import com.example.ui.gl.WorldRenderSnapshot
 import androidx.compose.material.icons.rounded.LocalTaxi
@@ -1418,6 +1420,35 @@ fun GameWorldScreen(
                 onClose = viewModel::closeCafeMenu,
                 onOrderCoffee = viewModel::orderCafeCoffee,
                 onChatBarista = viewModel::chatWithBarista
+            )
+        }
+
+        val activeKitchenFurn by viewModel.activeKitchenFurniture.collectAsStateWithLifecycle()
+        if (activeKitchenFurn != null) {
+            val kind = activeKitchenFurn!!.kind
+            val recipes = if (kind == FurnitureKind.STOVE) {
+                listOf(
+                    HomeRecipe("s_sarma", "Zeytinyağlı Yaprak Sarması", "Geleneksel ev yapımı nefis sarma tabağı", "🫓", "#5A9E6F", 52, 18, 20, 4.0f, true),
+                    HomeRecipe("s_manti", "Anadolu Mantısı (Sarımsaklı Yoğurtlu)", "Bol soslu ve tereyağlı ev mantısı", "🫕", "#D9777F", 68, 24, 22, 4.5f, true),
+                    HomeRecipe("s_imam", "İmam Bayıldı & Pilav", "Köz patlıcan ve zeytinyağlı harika lezzet", "🍆", "#7B52AE", 58, 20, 20, 4.2f, true),
+                    HomeRecipe("s_coffee", "Demleme Türk Kahvesi & Lokum", "Köpüklü Türk kahvesi ve mis kokulu lokum", "☕", "#C99A4E", 15, 38, 28, 2.6f, true),
+                    HomeRecipe("s_fasulye", "İspir Fasulyesi & Pirinç Pilavı", "Dumanı üstünde taze geleneksel ev yemeği", "🍲", "#D67D3E", 60, 22, 18, 4.0f, true)
+                )
+            } else {
+                listOf(
+                    HomeRecipe("f_ayran", "Ev Yapımı Yayık Ayranı & Zeytin", "Ferahlatıcı soğuk ayran ve zeytin tabağı", "🥛", "#4F93A8", 22, 18, 5, 2.2f, false),
+                    HomeRecipe("f_cheese", "Moda Peyniri & Çıtır Ekmek", "Ezine peyniri, domates ve kızarmış ekmek", "🧀", "#F0B865", 35, 12, 8, 2.8f, false),
+                    HomeRecipe("f_cake", "Kadıköy Pastanesi Dilim Pasta", "Çikolatalı nefis ev pastası", "🍰", "#D9777F", 30, 22, 16, 3.0f, false),
+                    HomeRecipe("f_salad", "Zeytinyağlı Akdeniz Salatası", "Taze yeşillikler, zeytinyağı ve limon", "🥗", "#5A9E6F", 28, 15, 12, 2.5f, false)
+                )
+            }
+            HomeKitchenSheet(
+                kind = kind,
+                recipes = recipes,
+                onClose = viewModel::closeKitchenSheet,
+                onSelectRecipe = { recipe ->
+                    viewModel.startCookingRecipe(recipe, activeKitchenFurn!!)
+                }
             )
         }
 

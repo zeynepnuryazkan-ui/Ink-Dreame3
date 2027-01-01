@@ -98,6 +98,7 @@ import com.example.data.model.doesLineCrossBox
 import com.example.data.model.furnitureFrontSpot
 import com.example.data.model.homeGridToWorld
 import com.example.data.model.homeTierSpecFor
+import com.example.data.model.HomeRecipe
 import com.example.data.model.isInsideHouse
 import com.example.data.model.ActiveBakkalShop
 import com.example.data.model.FerryDistrictSpot
@@ -527,6 +528,41 @@ class GameViewModel(
 
     private val _activeActionLabel = MutableStateFlow<String?>(null)
     val activeActionLabel = _activeActionLabel.asStateFlow()
+
+    private val _activeKitchenFurniture = MutableStateFlow<PlacedFurniture?>(null)
+    val activeKitchenFurniture = _activeKitchenFurniture.asStateFlow()
+
+    fun closeKitchenSheet() {
+        _activeKitchenFurniture.value = null
+    }
+
+    fun startCookingRecipe(recipe: HomeRecipe, furniture: PlacedFurniture) {
+        _activeKitchenFurniture.value = null
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val (standX, standZ) = furnitureFrontSpot(furniture)
+        val fx = furniture.gridX.toFloat()
+        val fz = furniture.gridZ.toFloat()
+
+        _playerX.value = standX
+        _playerZ.value = standZ
+        _playerFacing.value = atan2(fx - standX, fz - standZ)
+
+        _activeHomeActivity.value = ActiveHomeActivity(
+            furnitureId = furniture.id,
+            kind = furniture.kind,
+            title = if (furniture.kind == FurnitureKind.STOVE) "${recipe.title} pişiyor..." else "${recipe.title} yeniyor...",
+            needLabel = "Açlık",
+            needField = "hunger",
+            secondaryNeedField = "energy",
+            durationSec = recipe.durationSec,
+            startValue = profile.hunger,
+            targetValue = (profile.hunger + recipe.hungerGain).coerceAtMost(100),
+            currentValue = profile.hunger,
+            secondaryStartValue = profile.energy,
+            secondaryTargetValue = (profile.energy + recipe.energyGain).coerceAtMost(100)
+        )
+        _activeActionLabel.value = if (furniture.kind == FurnitureKind.STOVE) "Yemek Pişiriyor" else "Atıştırıyor"
+    }
 
     // 3D Camera (Isometric / TPS / CloseUp + 360° Yaw + Pitch + Zoom)
     private val _cameraMode = MutableStateFlow(CameraMode.ISOMETRIC)
@@ -2687,65 +2723,8 @@ class GameViewModel(
                 )
                 _activeActionLabel.value = item.kind.actionLabel
             }
-            FurnitureKind.STOVE -> {
-                _playerX.value = standX
-                _playerZ.value = standZ
-                _playerFacing.value = atan2(fx - standX, fz - standZ)
-                val tableId = homeFurniture.value.firstOrNull { it.kind == FurnitureKind.DINING_TABLE }?.id
-                _activeHomeActivity.value = ActiveHomeActivity(
-                    furnitureId = item.id,
-                    kind = item.kind,
-                    title = "Yemek pişiriyorsun",
-                    needLabel = "Açlık",
-                    needField = "hunger",
-                    durationSec = 4.2f,
-                    startValue = profile.hunger,
-                    targetValue = if (tableId != null) (profile.hunger + 12).coerceAtMost(100) else (profile.hunger + 55).coerceAtMost(100),
-                    currentValue = profile.hunger,
-                    followUpDiningId = tableId
-                )
-                _activeActionLabel.value = "Yemek Pişiriyor"
-            }
-            FurnitureKind.DINING_TABLE -> {
-                val chairLocalZ = -0.58f
-                _playerX.value = fx - chairLocalZ * sinR
-                _playerZ.value = fz + chairLocalZ * cosR
-                _playerFacing.value = rotRad
-                _isSeated.value = true
-                val hungerGain = if (eatingServedMeal) 52 else 34
-                _activeHomeActivity.value = ActiveHomeActivity(
-                    furnitureId = item.id,
-                    kind = item.kind,
-                    title = if (eatingServedMeal) "Taze yemeğini yiyorsun" else "Masada yemek yiyorsun",
-                    needLabel = "Açlık",
-                    needField = "hunger",
-                    secondaryNeedField = "socialNeed",
-                    durationSec = 3.6f,
-                    startValue = profile.hunger,
-                    targetValue = (profile.hunger + hungerGain).coerceAtMost(100),
-                    currentValue = profile.hunger,
-                    secondaryStartValue = profile.socialNeed,
-                    secondaryTargetValue = (profile.socialNeed + 16).coerceAtMost(100),
-                    isEatingServedMeal = eatingServedMeal
-                )
-                _activeActionLabel.value = if (eatingServedMeal) "Yemek Yiyor" else item.kind.actionLabel
-            }
-            FurnitureKind.FRIDGE -> {
-                _playerX.value = standX
-                _playerZ.value = standZ
-                _playerFacing.value = atan2(fx - standX, fz - standZ)
-                _activeHomeActivity.value = ActiveHomeActivity(
-                    furnitureId = item.id,
-                    kind = item.kind,
-                    title = "Atıştırmalık yiyorsun",
-                    needLabel = "Açlık",
-                    needField = "hunger",
-                    durationSec = 2.8f,
-                    startValue = profile.hunger,
-                    targetValue = (profile.hunger + 38).coerceAtMost(100),
-                    currentValue = profile.hunger
-                )
-                _activeActionLabel.value = item.kind.actionLabel
+            FurnitureKind.STOVE, FurnitureKind.FRIDGE -> {
+                _activeKitchenFurniture.value = item
             }
             FurnitureKind.ESPRESSO -> {
                 _playerX.value = standX
@@ -2902,6 +2881,7 @@ class GameViewModel(
                 }
             }
             FurnitureKind.DESK -> Unit
+            else -> Unit
         }
     }
 
@@ -2961,16 +2941,8 @@ class GameViewModel(
                     showToast("Köpüklü banyo keyfi bitti! Tertemiz ve dinçsin.", "#4F93A8")
                 }
                 FurnitureKind.STOVE -> {
-                    val bonus = if (profile?.traitList()?.contains(SimTrait.FOODIE) == true) 15 else 0
-                    repository.addInventoryItem(currentUserId, InventoryCategory.MEAL, "meal_home_${Random.nextInt(1, 4)}", "Ev Yapımı Akşam Yemeği", 180L)
-                    val dining = act.followUpDiningId?.let { id -> homeFurniture.value.firstOrNull { it.id == id } }
-                    if (dining != null) {
-                        showToast("Yemek hazır! Şimdi masada yiyorsun${if (bonus > 0) " (Gurme bonusu!)" else ""}.", "#C99A4E")
-                        executeFurnitureEffect(dining, withSpouse = false, eatingServedMeal = true)
-                    } else {
-                        grantNeedsShields(satietyTicks = 4)
-                        showToast("Lezzetli yemek pişirdin ve envantere porsiyon ekledin!", "#C99A4E")
-                    }
+                    grantNeedsShields(satietyTicks = 5, energyTicks = 3)
+                    showToast("Ocakta pişirdiğin sıcak ev yemeğini afiyetle yedin! (Tokluk Koruması)", "#C99A4E")
                 }
                 FurnitureKind.EASEL -> {
                     val creativeBonus = if (profile?.traitList()?.contains(SimTrait.CREATIVE) == true) 14 else 0
