@@ -24,6 +24,9 @@ import com.example.data.model.SimRole
 import com.example.data.model.SocialEvent
 import com.example.data.model.WallKind
 import com.example.data.model.WallOrientation
+import com.example.data.model.PresenceWorldMeta
+import com.example.data.model.embedWorldMetaInAppearanceJson
+import com.example.data.model.parseWorldMetaFromAppearanceJson
 
 @Entity(
     tableName = "local_accounts",
@@ -96,6 +99,7 @@ data class PlayerProfileEntity(
     val homeFloorStyle: String,
     val homeWallStyle: String,
     val homeTier: Int,
+    val homeRegionId: String = "MODA",
     val appearanceJson: String = "",
     val visitedCountries: String = "",
     val lastSeenMs: Long,
@@ -152,6 +156,7 @@ data class PlayerProfileEntity(
         homeFloorStyle = homeFloorStyle,
         homeWallStyle = homeWallStyle,
         homeTier = homeTier,
+        homeRegionId = homeRegionId.ifBlank { "MODA" },
         appearanceJson = appearanceJson,
         visitedCountries = visitedCountries,
         lastSeenMs = lastSeenMs,
@@ -209,6 +214,7 @@ fun PlayerProfile.toEntity(now: Long = System.currentTimeMillis()): PlayerProfil
     homeFloorStyle = homeFloorStyle.ifBlank { HomeFloorStyle.OAK_PARQUET.name },
     homeWallStyle = homeWallStyle.ifBlank { HomeWallStyle.WARM_PLASTER.name },
     homeTier = homeTier.coerceIn(1, 5),
+    homeRegionId = homeRegionId.ifBlank { "MODA" }.take(32),
     appearanceJson = appearanceJson.take(2500),
     visitedCountries = visitedCountries.take(400),
     lastSeenMs = if (lastSeenMs > 0L) lastSeenMs else now,
@@ -531,37 +537,57 @@ data class PlayerPresenceEntity(
     val appearanceJson: String = "",
     val updatedAtMs: Long
 ) {
-    fun toModel(): PlayerPresence = PlayerPresence(
-        id = userId,
-        userId = userId,
-        penName = penName,
-        onlineActive = onlineActive,
-        posX = posX,
-        posZ = posZ,
-        facing = facing,
-        venueName = venueName,
-        seatedTyping = seatedTyping,
-        skinTone = skinTone,
-        hairStyle = hairStyle,
-        hairColor = hairColor,
-        outfitStyle = outfitStyle,
-        outfitColor = outfitColor,
-        glassesOn = glassesOn,
-        spouseName = spouseName,
-        genderFrame = genderFrame,
-        facialHair = facialHair,
-        appearanceJson = appearanceJson,
-        updatedAtMs = updatedAtMs
-    )
+    fun toModel(): PlayerPresence {
+        val meta = parseWorldMetaFromAppearanceJson(appearanceJson)
+        return PlayerPresence(
+            id = userId,
+            userId = userId,
+            penName = penName,
+            onlineActive = onlineActive,
+            posX = posX,
+            posZ = posZ,
+            facing = facing,
+            venueName = venueName,
+            seatedTyping = seatedTyping,
+            skinTone = skinTone,
+            hairStyle = hairStyle,
+            hairColor = hairColor,
+            outfitStyle = outfitStyle,
+            outfitColor = outfitColor,
+            glassesOn = glassesOn,
+            spouseName = spouseName,
+            genderFrame = genderFrame,
+            facialHair = facialHair,
+            appearanceJson = appearanceJson,
+            activeRegionId = meta?.activeRegionId ?: "MODA",
+            homeRegionId = meta?.homeRegionId ?: "MODA",
+            homeTier = meta?.homeTier ?: 1,
+            homeFloorStyle = meta?.homeFloorStyle ?: HomeFloorStyle.OAK_PARQUET.name,
+            homeWallStyle = meta?.homeWallStyle ?: HomeWallStyle.WARM_PLASTER.name,
+            homeFurnitureSummary = meta?.furnitureSummary ?: "",
+            updatedAtMs = updatedAtMs
+        )
+    }
 }
 
-fun PlayerPresence.toEntity(now: Long = System.currentTimeMillis()): PlayerPresenceEntity =
-    PlayerPresenceEntity(
+fun PlayerPresence.toEntity(now: Long = System.currentTimeMillis()): PlayerPresenceEntity {
+    val encodedJson = embedWorldMetaInAppearanceJson(
+        baseAppearanceJson = appearanceJson,
+        meta = PresenceWorldMeta(
+            activeRegionId = activeRegionId,
+            homeRegionId = homeRegionId,
+            homeTier = homeTier,
+            homeFloorStyle = homeFloorStyle,
+            homeWallStyle = homeWallStyle,
+            furnitureSummary = homeFurnitureSummary
+        )
+    )
+    return PlayerPresenceEntity(
         userId = userId,
         penName = penName.trim().take(50).ifBlank { "Yazar" },
         onlineActive = onlineActive,
-        posX = posX.coerceIn(-100.0, 100.0),
-        posZ = posZ.coerceIn(-100.0, 100.0),
+        posX = posX.coerceIn(-200.0, 200.0),
+        posZ = posZ.coerceIn(-200.0, 200.0),
         facing = facing,
         venueName = venueName.take(60),
         seatedTyping = seatedTyping,
@@ -574,9 +600,10 @@ fun PlayerPresence.toEntity(now: Long = System.currentTimeMillis()): PlayerPrese
         spouseName = spouseName.take(50),
         genderFrame = genderFrame,
         facialHair = facialHair,
-        appearanceJson = appearanceJson.take(2500),
+        appearanceJson = encodedJson,
         updatedAtMs = now
     )
+}
 
 @Entity(tableName = "chat_messages")
 data class ChatMessageEntity(

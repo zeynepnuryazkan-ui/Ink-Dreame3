@@ -334,7 +334,7 @@ service cloud.firestore {
              data.fromUid != data.toUid &&
              data.participantUids is list && data.participantUids.size() == 2 &&
              data.fromUid in data.participantUids && data.toUid in data.participantUids &&
-             data.eventType is string && (data.eventType == 'FRIEND_REQUEST' || data.eventType == 'COFFEE_GIFT' || data.eventType == 'MARRIAGE_PROPOSAL') &&
+             data.eventType is string && (data.eventType == 'FRIEND_REQUEST' || data.eventType == 'COFFEE_GIFT' || data.eventType == 'MARRIAGE_PROPOSAL' || data.eventType == 'MEETUP_INVITE') &&
              data.status is string && (data.status == 'PENDING' || data.status == 'ACCEPTED' || data.status == 'DECLINED') &&
              (!('ringName' in data) || (data.ringName is string && data.ringName.size() <= 80)) &&
              (!('venueName' in data) || (data.venueName is string && data.venueName.size() <= 80)) &&

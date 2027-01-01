@@ -4,12 +4,17 @@ import android.content.Context
 import androidx.annotation.Keep
 import com.example.R
 import com.example.data.model.ChatMessage
+import com.example.data.model.HomeFloorStyle
+import com.example.data.model.HomeWallStyle
 import com.example.data.model.Manuscript
 import com.example.data.model.PlayerPresence
 import com.example.data.model.PlayerProfile
+import com.example.data.model.PresenceWorldMeta
 import com.example.data.model.SavedCharacter
 import com.example.data.model.ShowcaseBook
 import com.example.data.model.SocialEvent
+import com.example.data.model.embedWorldMetaInAppearanceJson
+import com.example.data.model.parseWorldMetaFromAppearanceJson
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -56,31 +61,40 @@ data class CloudPresenceDoc(
     val platform: String = "ANDROID",
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    fun toModel(): PlayerPresence = PlayerPresence(
-        id = id.ifBlank { userId },
-        userId = userId,
-        penName = penName,
-        onlineActive = onlineActive,
-        posX = posX,
-        posZ = posZ,
-        facing = facing,
-        venueName = venueName,
-        seatedTyping = seatedTyping,
-        skinTone = skinTone,
-        hairStyle = hairStyle,
-        hairColor = hairColor,
-        outfitStyle = outfitStyle,
-        outfitColor = outfitColor,
-        glassesOn = glassesOn,
-        spouseName = spouseName,
-        platform = platform,
-        genderFrame = genderFrame.ifBlank {
-            if (outfitStyle == "DRESS") "FEMININE" else if (outfitStyle == "VEST") "MASCULINE" else "FEMININE"
-        },
-        facialHair = facialHair.ifBlank { "NONE" },
-        appearanceJson = appearanceJson,
-        updatedAtMs = updatedAt?.toDate()?.time ?: System.currentTimeMillis()
-    )
+    fun toModel(): PlayerPresence {
+        val meta = parseWorldMetaFromAppearanceJson(appearanceJson)
+        return PlayerPresence(
+            id = id.ifBlank { userId },
+            userId = userId,
+            penName = penName,
+            onlineActive = onlineActive,
+            posX = posX,
+            posZ = posZ,
+            facing = facing,
+            venueName = venueName,
+            seatedTyping = seatedTyping,
+            skinTone = skinTone,
+            hairStyle = hairStyle,
+            hairColor = hairColor,
+            outfitStyle = outfitStyle,
+            outfitColor = outfitColor,
+            glassesOn = glassesOn,
+            spouseName = spouseName,
+            platform = platform,
+            genderFrame = genderFrame.ifBlank {
+                if (outfitStyle == "DRESS") "FEMININE" else if (outfitStyle == "VEST") "MASCULINE" else "FEMININE"
+            },
+            facialHair = facialHair.ifBlank { "NONE" },
+            appearanceJson = appearanceJson,
+            activeRegionId = meta?.activeRegionId ?: "MODA",
+            homeRegionId = meta?.homeRegionId ?: "MODA",
+            homeTier = meta?.homeTier ?: 1,
+            homeFloorStyle = meta?.homeFloorStyle ?: HomeFloorStyle.OAK_PARQUET.name,
+            homeWallStyle = meta?.homeWallStyle ?: HomeWallStyle.WARM_PLASTER.name,
+            homeFurnitureSummary = meta?.furnitureSummary ?: "",
+            updatedAtMs = updatedAt?.toDate()?.time ?: System.currentTimeMillis()
+        )
+    }
 }
 
 @Keep
@@ -569,6 +583,17 @@ class CloudMultiplayerRepository(
             docPath = ref.path
             val safePenName = presence.penName.trim().take(60).ifBlank { "Yazar" }
             val existingSnap = ref.get().await()
+            val safeAppearanceJson = embedWorldMetaInAppearanceJson(
+                baseAppearanceJson = presence.appearanceJson,
+                meta = PresenceWorldMeta(
+                    activeRegionId = presence.activeRegionId,
+                    homeRegionId = presence.homeRegionId,
+                    homeTier = presence.homeTier,
+                    homeFloorStyle = presence.homeFloorStyle,
+                    homeWallStyle = presence.homeWallStyle,
+                    furnitureSummary = presence.homeFurnitureSummary
+                )
+            )
             val fields = mapOf<String, Any>(
                 "penName" to safePenName,
                 "onlineActive" to presence.onlineActive,
@@ -586,7 +611,7 @@ class CloudMultiplayerRepository(
                 "spouseName" to presence.spouseName.take(60),
                 "genderFrame" to presence.genderFrame.take(20).ifBlank { "FEMININE" },
                 "facialHair" to presence.facialHair.take(20).ifBlank { "NONE" },
-                "appearanceJson" to presence.appearanceJson.take(2500),
+                "appearanceJson" to safeAppearanceJson.take(2500),
                 "platform" to PLATFORM_ANDROID,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -714,7 +739,7 @@ class CloudMultiplayerRepository(
             val ref = db.collection("social_events").document(safeId)
             docPath = ref.path
             val safeType = when (ev.eventType) {
-                "COFFEE_GIFT", "MARRIAGE_PROPOSAL" -> ev.eventType
+                "COFFEE_GIFT", "MARRIAGE_PROPOSAL", "MEETUP_INVITE" -> ev.eventType
                 else -> "FRIEND_REQUEST"
             }
             val payload = mapOf<String, Any>(

@@ -28,10 +28,14 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Coffee
+import androidx.compose.material.icons.rounded.DirectionsBoat
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Train
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,10 +61,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.model.CEREMONY_VENUES
 import com.example.data.model.ChatMessage
+import com.example.data.model.MeetupInviteMode
 import com.example.data.model.PlayerPresence
 import com.example.data.model.PlayerProfile
 import com.example.data.model.RING_OPTIONS
+import com.example.data.model.RegionTransportKind
 import com.example.data.model.SocialEvent
+import com.example.data.model.parseMeetupInviteVenueToken
+import com.example.data.model.resolvedActiveRegion
+import com.example.data.model.resolvedHomeRegion
+import com.example.data.model.resolvedWorldMeta
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.InkNavy
@@ -93,7 +103,10 @@ fun SocialSheet(
     },
     onBuyCoffee: (PlayerPresence) -> Unit,
     onSendMarriageProposal: (target: PlayerPresence, ringName: String, venueName: String, note: String) -> Unit,
-    onRespondEvent: (SocialEvent, Boolean) -> Unit
+    onRespondEvent: (SocialEvent, Boolean) -> Unit,
+    onMeetPlayer: (PlayerPresence) -> Unit = {},
+    onVisitHome: (PlayerPresence) -> Unit = {},
+    onSendMeetupInvite: (PlayerPresence, MeetupInviteMode) -> Unit = { _, _ -> }
 ) {
     BackHandler { onClose() }
     var tabIndex by remember { mutableIntStateOf(initialTab) }
@@ -435,6 +448,9 @@ fun SocialSheet(
                             }
                         } else {
                             items(displayedPlayers, key = { it.userId }) { player ->
+                                val activeReg = player.resolvedActiveRegion()
+                                val homeReg = player.resolvedHomeRegion()
+                                val worldMeta = player.resolvedWorldMeta()
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
                                     color = SurfaceWhite,
@@ -447,7 +463,7 @@ fun SocialSheet(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Column {
+                                            Column(modifier = Modifier.weight(1f)) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -477,10 +493,59 @@ fun SocialSheet(
                                                     }
                                                 }
                                                 Text(
-                                                    text = "${player.venueName}${if (player.seatedTyping) " · Yazı yazıyor" else ""}",
+                                                    text = "Konum: ${activeReg.shortLabel} (${player.venueName})${if (player.seatedTyping) " · Yazıyor" else ""}",
                                                     style = MaterialTheme.typography.labelMedium,
+                                                    color = MarmaraTeal
+                                                )
+                                                Text(
+                                                    text = "Evi: ${homeReg.label} · Sv.${worldMeta.homeTier}${if (worldMeta.furnitureSummary.isNotBlank()) " · ${worldMeta.furnitureSummary}" else ""}",
+                                                    style = MaterialTheme.typography.labelSmall,
                                                     color = InkMuted
                                                 )
+                                            }
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(
+                                                onClick = { onMeetPlayer(player) },
+                                                colors = ButtonDefaults.buttonColors(containerColor = MarmaraTeal),
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier.weight(1f).testTag("meet_player_${player.userId}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = when (activeReg.transportKind) {
+                                                        RegionTransportKind.EXPRESS_TRAIN -> Icons.Rounded.Train
+                                                        RegionTransportKind.FERRY -> Icons.Rounded.DirectionsBoat
+                                                        RegionTransportKind.HOME_MODA -> Icons.Rounded.LocationOn
+                                                    },
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Yanına Git (${activeReg.shortLabel})")
+                                            }
+                                            Button(
+                                                onClick = { onVisitHome(player) },
+                                                colors = ButtonDefaults.buttonColors(containerColor = BrassGold, contentColor = InkNavy),
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier.weight(1f).testTag("visit_home_${player.userId}")
+                                            ) {
+                                                Icon(Icons.Rounded.Home, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Evini Ziyaret Et")
+                                            }
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedButton(
+                                                onClick = { onSendMeetupInvite(player, MeetupInviteMode.AT_MY_LOCATION) },
+                                                modifier = Modifier.weight(1f).testTag("invite_here_${player.userId}")
+                                            ) {
+                                                Text("Buraya Çağır")
+                                            }
+                                            OutlinedButton(
+                                                onClick = { onSendMeetupInvite(player, MeetupInviteMode.AT_MY_HOME) },
+                                                modifier = Modifier.weight(1f).testTag("invite_home_${player.userId}")
+                                            ) {
+                                                Text("Evime Davet Et")
                                             }
                                         }
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -593,6 +658,7 @@ fun SocialSheet(
                                 val typeLabel = when (ev.eventType) {
                                     "MARRIAGE_PROPOSAL" -> "Evlilik Teklifi ♥"
                                     "COFFEE_GIFT" -> "Kahve İkramı"
+                                    "MEETUP_INVITE" -> "Buluşma & Ev Daveti 🚆⛴️"
                                     else -> "Arkadaşlık İsteği"
                                 }
                                 Surface(
@@ -603,6 +669,10 @@ fun SocialSheet(
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text("$typeLabel · ${ev.fromName} → ${ev.toName}", style = MaterialTheme.typography.titleSmall, color = InkNavy)
+                                        if (ev.eventType == "MEETUP_INVITE" && ev.venueName.isNotBlank()) {
+                                            val (region, mode) = parseMeetupInviteVenueToken(ev.venueName)
+                                            Text("Hedef: ${region.label} (${mode.label})", style = MaterialTheme.typography.labelMedium, color = MarmaraTeal)
+                                        }
                                         if (ev.ringName.isNotBlank()) {
                                             Text("Yüzük: ${ev.ringName} · Mekân: ${ev.venueName}", style = MaterialTheme.typography.labelMedium, color = RoseWedding)
                                         }
@@ -621,7 +691,7 @@ fun SocialSheet(
                                                 ) {
                                                     Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                                                     Spacer(modifier = Modifier.width(4.dp))
-                                                    Text("Kabul Et")
+                                                    Text(if (ev.eventType == "MEETUP_INVITE") "Kabul Et & Git" else "Kabul Et")
                                                 }
                                             }
                                         } else {

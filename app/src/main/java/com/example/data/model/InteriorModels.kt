@@ -8,7 +8,8 @@ enum class InteriorKind(val label: String) {
     CAFE_BAKERY("Kafe & Fırın"),
     BOOKSTORE_PUBLISHER("Kitabevi & Yayınevi"),
     GALLERY_MUSIC("Galeri & Müzik Dükkânı"),
-    CIVIC_SERVICE("Şehir Mekânı")
+    CIVIC_SERVICE("Şehir Mekânı"),
+    PLAYER_HOME("Yazar Evi")
 }
 
 enum class InteriorStationKind(val defaultAction: String) {
@@ -18,6 +19,9 @@ enum class InteriorStationKind(val defaultAction: String) {
     ESPRESSO_BAR("Kahve & Fırın Tezgâhı"),
     BOOK_RACK("Kitap Raflarını İncele"),
     SEATING_TABLE("Masaya Otur / Yaz"),
+    HOME_SOFA("Koltukta Sohbet Et"),
+    HOME_COFFEE_TABLE("Kahve / Çay İkramı"),
+    HOME_PIANO_BOOK("Kitaplık & Müzik"),
     EXIT_DOOR("Kapıdan Dışarı Çık")
 }
 
@@ -51,6 +55,8 @@ data class ActiveBuildingInterior(
     val modaVenue: DistrictVenue? = null,
     val ferrySpot: FerryDistrictSpot? = null,
     val foreignSpot: ForeignDistrictSpot? = null,
+    val hostPresence: PlayerPresence? = null,
+    val hostHomeRegion: HomeRegionSpec? = null,
     val stations: List<InteriorStation>,
     val colliders: List<InteriorCollider>,
     val returnX: Float,
@@ -154,6 +160,17 @@ private fun stationsForInteriorKind(
             InteriorCollider(-3.35f, -2.55f, -0.55f, -1.45f),
             InteriorCollider(1.75f, -0.45f, 2.95f, 0.95f)
         )
+
+        InteriorKind.PLAYER_HOME -> listOf(
+            InteriorStation("${idPrefix}_sofa", InteriorStationKind.HOME_SOFA, "Salon Koltuğu", "Otur & Sohbet Et", -2.15f, -0.75f, 2.0f),
+            InteriorStation("${idPrefix}_coffee", InteriorStationKind.HOME_COFFEE_TABLE, "Misafir Kahve Köşesi", "Birlikte Kahve İç", 2.25f, 0.35f, 1.9f),
+            InteriorStation("${idPrefix}_library", InteriorStationKind.HOME_PIANO_BOOK, "Kitaplık & Çalışma Köşesi", "Eserlere Göz At", 0.35f, -2.35f, 2.0f),
+            exitStation
+        ) to listOf(
+            InteriorCollider(-3.55f, -2.55f, -0.95f, -1.35f),
+            InteriorCollider(-1.8f, -4.1f, 2.6f, -3.2f),
+            InteriorCollider(1.65f, -0.25f, 2.95f, 0.95f)
+        )
     }
 }
 
@@ -182,6 +199,37 @@ fun buildInteriorForModaVenue(
         accentHex = venue.roofHex,
         shopkeeper = keeper,
         modaVenue = venue,
+        stations = stations,
+        colliders = colliders,
+        returnX = returnX,
+        returnZ = returnZ,
+        returnFacing = returnFacing
+    )
+}
+
+fun buildInteriorForOnlinePlayerHome(
+    host: PlayerPresence,
+    returnX: Float,
+    returnZ: Float,
+    returnFacing: Float
+): ActiveBuildingInterior {
+    val meta = host.resolvedWorldMeta()
+    val homeRegion = resolveHomeRegion(meta.homeRegionId)
+    val floorEnum = HomeFloorStyle.entries.firstOrNull { it.name == meta.homeFloorStyle } ?: HomeFloorStyle.OAK_PARQUET
+    val wallEnum = HomeWallStyle.entries.firstOrNull { it.name == meta.homeWallStyle } ?: HomeWallStyle.WARM_PLASTER
+    val (stations, colliders) = stationsForInteriorKind("home_${host.userId}", InteriorKind.PLAYER_HOME, null)
+    val furnNote = if (meta.furnitureSummary.isNotBlank()) meta.furnitureSummary else "Koltuk, Çalışma Masası, Kitaplık"
+    return ActiveBuildingInterior(
+        id = "interior_player_home_${host.userId}",
+        title = "${host.penName} · ${homeRegion.shortLabel} Evi (Sv.${meta.homeTier})",
+        subtitle = "${homeRegion.countryBadge} · $furnNote",
+        kind = InteriorKind.PLAYER_HOME,
+        districtLabel = homeRegion.label,
+        floorHex = floorEnum.primaryHex,
+        wallHex = wallEnum.wallHex,
+        accentHex = homeRegion.roofHex,
+        hostPresence = host,
+        hostHomeRegion = homeRegion,
         stations = stations,
         colliders = colliders,
         returnX = returnX,

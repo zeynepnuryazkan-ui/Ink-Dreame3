@@ -138,6 +138,21 @@ import com.example.data.model.InteriorStationKind
 import com.example.data.model.NeedsDecayContext
 import com.example.data.model.ShopProductIcon
 import com.example.data.model.ShoppingReceipt
+import com.example.data.model.ALL_HOME_REGIONS
+import com.example.data.model.HomeRegionSpec
+import com.example.data.model.MeetupInviteMode
+import com.example.data.model.PresenceWorldMeta
+import com.example.data.model.RegionTransportKind
+import com.example.data.model.buildInteriorForOnlinePlayerHome
+import com.example.data.model.buildMeetupInviteVenueToken
+import com.example.data.model.embedWorldMetaInAppearanceJson
+import com.example.data.model.parseMeetupInviteVenueToken
+import com.example.data.model.resolveActiveRegion
+import com.example.data.model.resolveHomeRegion
+import com.example.data.model.resolvedActiveRegion
+import com.example.data.model.resolvedHomeRegion
+import com.example.data.model.resolvedWorldMeta
+import com.example.data.model.summarizeHomeFurnitureForPresence
 import com.example.data.model.buildInteriorForFerrySpot
 import com.example.data.model.buildInteriorForForeignSpot
 import com.example.data.model.buildInteriorForModaVenue
@@ -2017,6 +2032,11 @@ class GameViewModel(
                 _selectedResident.value = null
                 _selectedShopkeeper.value = null
                 _worldTapTarget.value = WorldTapTarget.NpcSim(result.sim)
+            }
+            is RayPickResult.PickedOnlinePlayer -> {
+                _selectedResident.value = null
+                _selectedShopkeeper.value = null
+                _worldTapTarget.value = WorldTapTarget.OnlinePlayer(result.player)
             }
             is RayPickResult.PickedShopkeeper -> {
                 _worldTapTarget.value = null
@@ -4089,15 +4109,28 @@ class GameViewModel(
     }
 
     fun goHome() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+        val homeRegion = resolveHomeRegion(profile?.homeRegionId)
+        _activeInterior.value = null
+        _nearbyInteriorStation.value = null
         _worldTapTarget.value = null
         _isSeated.value = false
         _isSleeping.value = false
         clearTourState()
         _foreignStopPrompt.value = null
-        _dockedForeignRoute.value = null
-        _dockedFerryRoute.value = null
         _activeActionLabel.value = null
         _activePanel.value = ActivePanel.NONE
+        if (homeRegion.transportKind != RegionTransportKind.HOME_MODA) {
+            travelToRegionInstant(
+                region = homeRegion,
+                targetX = homeRegion.homeDoorX,
+                targetZ = homeRegion.homeDoorZ,
+                arrivalToast = "${homeRegion.label} evine döndün!"
+            )
+            return
+        }
+        _dockedForeignRoute.value = null
+        _dockedFerryRoute.value = null
         vehicles.firstOrNull { it.kind == VehicleKind.EXPRESS_TRAIN }?.let { train ->
             train.x = 0f
             train.z = -37.8f
@@ -4116,7 +4149,9 @@ class GameViewModel(
         _playerZ.value = 4.0f
         walkTarget = null
         pendingSubWaypoint = null
-        showToast("Evine döndün!", "#4F6F61")
+        syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+        syncLanPresenceIfNeeded(System.currentTimeMillis(), force = true)
+        showToast("Kadıköy–Moda evine döndün!", "#4F6F61")
     }
 
     fun dismissTapTarget() {
@@ -4783,6 +4818,62 @@ class GameViewModel(
         } else "Kadıköy · Moda"
     }
 
+    private fun currentActiveRegion(): HomeRegionSpec =
+        resolveActiveRegion(_dockedFerryRoute.value, _dockedForeignRoute.value)
+
+    private fun buildCurrentPresencePayload(
+        profile: PlayerProfile,
+        nowMs: Long,
+        platform: String
+    ): PlayerPresence {
+        val activeRegion = currentActiveRegion()
+        val homeRegion = resolveHomeRegion(profile.homeRegionId)
+        val furnitureSummary = summarizeHomeFurnitureForPresence(homeFurniture.value)
+        val worldMeta = PresenceWorldMeta(
+            activeRegionId = activeRegion.id,
+            homeRegionId = homeRegion.id,
+            homeTier = profile.homeTier,
+            homeFloorStyle = profile.homeFloorStyle,
+            homeWallStyle = profile.homeWallStyle,
+            furnitureSummary = furnitureSummary
+        )
+        val mergedAppearance = embedWorldMetaInAppearanceJson(profile.appearanceJson, worldMeta)
+        val venueLabel = when {
+            _dockedForeignRoute.value != null -> "${activeRegion.shortLabel} · ${_dockedForeignRoute.value!!.countryLabel}"
+            _dockedFerryRoute.value != null -> "${activeRegion.shortLabel} İskelesi"
+            else -> nearestDistrictVenueName()
+        }.take(60)
+        return PlayerPresence(
+            id = currentUserId,
+            userId = currentUserId,
+            penName = profile.penName,
+            onlineActive = true,
+            posX = _playerX.value.toDouble(),
+            posZ = _playerZ.value.toDouble(),
+            facing = _playerFacing.value.toDouble(),
+            venueName = venueLabel,
+            seatedTyping = _activePanel.value == ActivePanel.WRITING_DESK,
+            skinTone = profile.skinTone,
+            hairStyle = profile.hairStyle,
+            hairColor = profile.hairColor,
+            outfitStyle = profile.outfitStyle,
+            outfitColor = profile.outfitColor,
+            glassesOn = profile.glassesOn,
+            spouseName = profile.spouseName,
+            platform = platform,
+            genderFrame = profile.bodyFrame,
+            facialHair = profile.facialHair,
+            appearanceJson = mergedAppearance,
+            activeRegionId = activeRegion.id,
+            homeRegionId = homeRegion.id,
+            homeTier = profile.homeTier,
+            homeFloorStyle = profile.homeFloorStyle,
+            homeWallStyle = profile.homeWallStyle,
+            homeFurnitureSummary = furnitureSummary,
+            updatedAtMs = nowMs
+        )
+    }
+
     private fun syncCloudPresenceIfNeeded(nowMs: Long, force: Boolean = false) {
         val cloud = cloudRepository ?: return
         if (isSigningOut) return
@@ -4796,34 +4887,10 @@ class GameViewModel(
             lastCloudPosX = px
             lastCloudPosZ = pz
             val facing = _playerFacing.value
-            val venue = nearestDistrictVenueName()
-            val typing = _activePanel.value == ActivePanel.WRITING_DESK
+            val payload = buildCurrentPresencePayload(profile, nowMs, CloudMultiplayerRepository.PLATFORM_ANDROID)
             cloudSyncJob?.cancel()
             cloudSyncJob = viewModelScope.launch {
-                cloud.upsertPresence(
-                    PlayerPresence(
-                        id = currentUserId,
-                        userId = currentUserId,
-                        penName = profile.penName,
-                        onlineActive = true,
-                        posX = px.toDouble(),
-                        posZ = pz.toDouble(),
-                        facing = facing.toDouble(),
-                        venueName = venue,
-                        seatedTyping = typing,
-                        skinTone = profile.skinTone,
-                        hairStyle = profile.hairStyle,
-                        hairColor = profile.hairColor,
-                        outfitStyle = profile.outfitStyle,
-                        outfitColor = profile.outfitColor,
-                        glassesOn = profile.glassesOn,
-                        spouseName = profile.spouseName,
-                        platform = CloudMultiplayerRepository.PLATFORM_ANDROID,
-                        genderFrame = profile.bodyFrame,
-                        facialHair = profile.facialHair,
-                        appearanceJson = profile.appearanceJson.take(2500)
-                    )
-                )
+                cloud.upsertPresence(payload)
                 if (force || nowMs - lastCloudProfileSyncMs >= 45_000L) {
                     lastCloudProfileSyncMs = nowMs
                     cloud.syncUserProfile(profile, px, pz, facing)
@@ -4845,29 +4912,7 @@ class GameViewModel(
             lastLanPosX = px
             lastLanPosZ = pz
             lan.broadcastPresence(
-                PlayerPresence(
-                    id = currentUserId,
-                    userId = currentUserId,
-                    penName = profile.penName,
-                    onlineActive = true,
-                    posX = px.toDouble(),
-                    posZ = pz.toDouble(),
-                    facing = _playerFacing.value.toDouble(),
-                    venueName = nearestDistrictVenueName(),
-                    seatedTyping = _activePanel.value == ActivePanel.WRITING_DESK,
-                    skinTone = profile.skinTone,
-                    hairStyle = profile.hairStyle,
-                    hairColor = profile.hairColor,
-                    outfitStyle = profile.outfitStyle,
-                    outfitColor = profile.outfitColor,
-                    glassesOn = profile.glassesOn,
-                    spouseName = profile.spouseName,
-                    platform = LanMultiplayerManager.PLATFORM_WIFI,
-                    genderFrame = profile.bodyFrame,
-                    facialHair = profile.facialHair,
-                    appearanceJson = profile.appearanceJson.take(2500),
-                    updatedAtMs = nowMs
-                )
+                buildCurrentPresencePayload(profile, nowMs, LanMultiplayerManager.PLATFORM_WIFI)
             )
         }
     }
@@ -5018,6 +5063,236 @@ class GameViewModel(
         }
     }
 
+    fun relocateHomeRegion(regionId: String) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val region = resolveHomeRegion(regionId)
+        if (profile.homeRegionId == region.id) {
+            showToast("Evin zaten ${region.label} bölgesinde.", "#2F6E7E")
+            return
+        }
+        if (profile.money < region.relocateCost) {
+            showToast("${region.label} taşınma bedeli için ${region.relocateCost} ₺ gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money - region.relocateCost).coerceAtLeast(0L),
+                    "homeRegionId" to region.id
+                )
+            )
+            syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+            syncLanPresenceIfNeeded(System.currentTimeMillis(), force = true)
+            showToast("Yeni evin artık ${region.label} (${region.countryBadge})!", "#2E8B57")
+        }
+    }
+
+    fun travelToRegionInstant(
+        region: HomeRegionSpec,
+        targetX: Float? = null,
+        targetZ: Float? = null,
+        arrivalToast: String? = null
+    ) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+        _worldTapTarget.value = null
+        _activeDrawer.value = HudDrawerTab.NONE
+        _activePanel.value = ActivePanel.NONE
+        _activeInterior.value = null
+        _nearbyInteriorStation.value = null
+        _activeBakkalShop.value = null
+        _selectedResident.value = null
+        _selectedShopkeeper.value = null
+        _foreignStopPrompt.value = null
+        _activeVehicleSession.value = null
+        _showExpandedMiniMap.value = false
+        clearTourState()
+        walkTarget = null
+        pendingSubWaypoint = null
+        pendingFurnitureUse = null
+        pendingSimInteract = null
+        pendingVenueInteract = null
+        pendingForeignSpot = null
+        pendingFerrySpot = null
+        pendingFerryVenueSpot = null
+        pendingForeignVenueSpot = null
+        pendingInteriorStation = null
+        _isSeated.value = false
+        _isSleeping.value = false
+
+        when (region.transportKind) {
+            RegionTransportKind.HOME_MODA -> {
+                _dockedFerryRoute.value = null
+                _dockedForeignRoute.value = null
+                vehicles.firstOrNull { it.kind == VehicleKind.EXPRESS_TRAIN }?.let { train ->
+                    train.x = 0f; train.z = -37.8f; train.currentSpeed = 0f; train.isPlayerControlled = false
+                }
+                vehicles.firstOrNull { it.kind == VehicleKind.FERRY }?.let { ferry ->
+                    ferry.x = 0f; ferry.z = 30.8f; ferry.currentSpeed = 0f; ferry.isPlayerControlled = false
+                }
+                _playerX.value = (targetX ?: region.spawnX).coerceIn(-55f, 55f)
+                _playerZ.value = (targetZ ?: region.spawnZ).coerceIn(-39f, 28f)
+                _playerFacing.value = 0f
+                _activeActionLabel.value = "Kadıköy · Moda"
+            }
+
+            RegionTransportKind.FERRY -> {
+                val route = region.ferryRoute ?: FerryRoute.KARAKOY
+                _dockedForeignRoute.value = null
+                _dockedFerryRoute.value = route
+                vehicles.firstOrNull { it.kind == VehicleKind.FERRY }?.let { ferry ->
+                    ferry.x = route.targetX
+                    ferry.z = route.targetZ
+                    ferry.headingRad = (kotlin.math.PI * 0.5).toFloat()
+                    ferry.currentSpeed = 0f
+                    ferry.rampOpen = 1f
+                    ferry.isPlayerControlled = false
+                }
+                val rawX = targetX ?: region.spawnX
+                val rawZ = targetZ ?: region.spawnZ
+                val clamped = clampAndResolveFerryWalk(route, region.spawnX, region.spawnZ, rawX, rawZ, radius = 0.28f)
+                _playerX.value = clamped.first
+                _playerZ.value = clamped.second
+                _playerFacing.value = 0f
+                _cameraYaw.value = if (route == FerryRoute.ADALAR) 0.25f else kotlin.math.PI.toFloat() * 0.92f
+                _activeActionLabel.value = "${route.districtTitle} Kıyısı"
+                VehicleAudioPlayer.playFerryHorn()
+            }
+
+            RegionTransportKind.EXPRESS_TRAIN -> {
+                val route = region.trainRoute ?: InternationalTrainRoute.SOFIA_BUCHAREST
+                _dockedFerryRoute.value = null
+                _dockedForeignRoute.value = route
+                vehicles.firstOrNull { it.kind == VehicleKind.EXPRESS_TRAIN }?.let { train ->
+                    train.x = 0f
+                    train.z = -66.2f
+                    train.headingRad = (kotlin.math.PI * 0.5).toFloat()
+                    train.currentSpeed = 0f
+                    train.isPlayerControlled = false
+                }
+                val rawX = targetX ?: region.spawnX
+                val rawZ = targetZ ?: region.spawnZ
+                val clamped = clampAndResolveForeignWalk(route, region.spawnX, region.spawnZ, rawX, rawZ, radius = 0.28f)
+                _playerX.value = clamped.first
+                _playerZ.value = clamped.second
+                _playerFacing.value = kotlin.math.PI.toFloat()
+                _cameraYaw.value = 0.25f
+                _activeActionLabel.value = "${route.cityTitle} Meydanı"
+                VehicleAudioPlayer.playTrainWhistle()
+                if (profile != null && route.countryLabel !in profile.visitedCountryList()) {
+                    val updatedVisited = (profile.visitedCountryList() + route.countryLabel).distinct().joinToString(",")
+                    viewModelScope.launch {
+                        repository.updateProfileFields(currentUserId, mapOf("visitedCountries" to updatedVisited))
+                    }
+                }
+            }
+        }
+        syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+        syncLanPresenceIfNeeded(System.currentTimeMillis(), force = true)
+        showToast(arrivalToast ?: "${region.label} bölgesine ulaştın!", "#2F6E7E")
+    }
+
+    fun meetOnlinePlayer(target: PlayerPresence) {
+        val targetRegion = target.resolvedActiveRegion()
+        travelToRegionInstant(
+            region = targetRegion,
+            targetX = target.posX.toFloat(),
+            targetZ = target.posZ.toFloat() + 1.35f,
+            arrivalToast = "${target.penName} ile buluşmak için ${targetRegion.label} konumuna geldin!"
+        )
+    }
+
+    fun visitOnlinePlayerHome(host: PlayerPresence) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+        val homeRegion = host.resolvedHomeRegion()
+        travelToRegionInstant(
+            region = homeRegion,
+            targetX = homeRegion.homeDoorX,
+            targetZ = homeRegion.homeDoorZ,
+            arrivalToast = "${host.penName} yazarının ${homeRegion.shortLabel} evine kapı çalındı!"
+        )
+        val interior = buildInteriorForOnlinePlayerHome(
+            host = host,
+            returnX = homeRegion.homeDoorX,
+            returnZ = homeRegion.homeDoorZ,
+            returnFacing = 0f
+        )
+        _activeInterior.value = interior
+        _playerX.value = INTERIOR_SPAWN_X
+        _playerZ.value = INTERIOR_SPAWN_Z
+        _playerFacing.value = kotlin.math.PI.toFloat()
+        walkTarget = null
+        pendingInteriorStation = null
+        interiorEntryGraceSec = 0.9f
+        _cameraYaw.value = 0.0f
+        if (profile != null) {
+            viewModelScope.launch {
+                repository.updateProfileFields(
+                    currentUserId,
+                    mapOf(
+                        "socialNeed" to (profile.socialNeed + 12).coerceAtMost(100),
+                        "inspiration" to (profile.inspiration + 10).coerceAtMost(100)
+                    )
+                )
+            }
+        }
+        showToast("${host.penName} yazarının ${homeRegion.shortLabel} evine hoş geldin!", interior.accentHex)
+    }
+
+    fun interactWithOnlinePlayerChat(target: PlayerPresence) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        _worldTapTarget.value = null
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "socialNeed" to (profile.socialNeed + 16).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + 10).coerceAtMost(100)
+                )
+            )
+            val msgText = "${profile.penName}, ${target.penName} ile ${currentActiveRegion().shortLabel} sokaklarında keyifle sohbet etti!"
+            val chatRes = repository.sendChatMessage(currentUserId, profile.penName, msgText, kind = "EVENT", triggerNpcReply = false)
+            chatRes.onSuccess { msg -> lanManager?.broadcastChat(msg) }
+            cloudRepository?.sendChatMessage(profile.penName, msgText, kind = "EVENT")
+        }
+        showToast("${target.penName} ile edebiyat sohbeti! (+16 Sosyal, +10 Eğlence)", "#2F6E7E")
+    }
+
+    fun sendMeetupInvite(target: PlayerPresence, mode: MeetupInviteMode = MeetupInviteMode.AT_MY_LOCATION) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val inviteRegion = if (mode == MeetupInviteMode.AT_MY_HOME) {
+            resolveHomeRegion(profile.homeRegionId)
+        } else {
+            currentActiveRegion()
+        }
+        val token = buildMeetupInviteVenueToken(inviteRegion.id, mode)
+        val noteText = if (mode == MeetupInviteMode.AT_MY_HOME) {
+            "${profile.penName} seni ${inviteRegion.label} (${inviteRegion.countryBadge}) evine çay/kahveye davet ediyor!"
+        } else {
+            "${profile.penName} seni ${inviteRegion.label} konumunda buluşmaya çağırıyor!"
+        }
+        viewModelScope.launch {
+            val res = repository.createSocialEvent(
+                fromUid = currentUserId,
+                fromName = profile.penName,
+                toUid = target.userId,
+                toName = target.penName,
+                eventType = "MEETUP_INVITE",
+                venueName = token,
+                note = noteText
+            )
+            res.onSuccess { ev ->
+                lanManager?.broadcastSocialEvent(ev)
+                cloudRepository?.sendSocialEvent(ev)
+                val chatNote = "${profile.penName}, ${target.penName} yazarına ${inviteRegion.shortLabel} buluşma daveti gönderdi!"
+                val chatRes = repository.sendChatMessage(currentUserId, profile.penName, chatNote, kind = "EVENT", triggerNpcReply = false)
+                chatRes.onSuccess { msg -> lanManager?.broadcastChat(msg) }
+                cloudRepository?.sendChatMessage(profile.penName, chatNote, kind = "EVENT")
+                showToast("${target.penName} yazarına ${inviteRegion.shortLabel} buluşma daveti gitti!", "#2F6E7E")
+            }
+        }
+    }
+
     fun respondToSocialEvent(ev: SocialEvent, accept: Boolean) {
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
         viewModelScope.launch {
@@ -5025,7 +5300,29 @@ class GameViewModel(
             res.onSuccess { updated ->
                 lanManager?.broadcastSocialEvent(updated)
                 cloudRepository?.respondToSocialEvent(ev.id, accept)
-                if (accept && ev.eventType == "MARRIAGE_PROPOSAL" && profile.spouseName.isBlank()) {
+                if (accept && ev.eventType == "MEETUP_INVITE") {
+                    val (region, mode) = parseMeetupInviteVenueToken(ev.venueName)
+                    val host = onlinePlayers.value.firstOrNull { it.userId == ev.fromUid }
+                    if (mode == MeetupInviteMode.AT_MY_HOME && host != null) {
+                        visitOnlinePlayerHome(host)
+                    } else if (mode == MeetupInviteMode.AT_MY_HOME) {
+                        val fallbackHost = PlayerPresence(
+                            id = ev.fromUid,
+                            userId = ev.fromUid,
+                            penName = ev.fromName,
+                            activeRegionId = region.id,
+                            homeRegionId = region.id
+                        )
+                        visitOnlinePlayerHome(fallbackHost)
+                    } else {
+                        travelToRegionInstant(
+                            region = region,
+                            targetX = host?.posX?.toFloat() ?: region.spawnX,
+                            targetZ = (host?.posZ?.toFloat() ?: region.spawnZ) + 1.2f,
+                            arrivalToast = "${ev.fromName} ile ${region.label} buluşmasına ulaştın!"
+                        )
+                    }
+                } else if (accept && ev.eventType == "MARRIAGE_PROPOSAL" && profile.spouseName.isBlank()) {
                     repository.updateProfileFields(
                         currentUserId,
                         mapOf(
@@ -5362,6 +5659,8 @@ class GameViewModel(
         _cameraYaw.value = if (route == FerryRoute.ADALAR) 0.25f else kotlin.math.PI.toFloat() * 0.92f
         _activeActionLabel.value = "${route.districtTitle} Kıyısı"
         VehicleAudioPlayer.playBoardChime()
+        syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+        syncLanPresenceIfNeeded(System.currentTimeMillis(), force = true)
         showToast("${route.destinationPier} rıhtımına indin! Meydanı yürüyerek gezebilirsin.", "#2F6E7E")
     }
 
@@ -5997,6 +6296,53 @@ class GameViewModel(
                     DistrictVenue.COURTHOUSE -> openCourthouse()
                     DistrictVenue.WORKPLACE -> goToWork()
                     else -> Unit
+                }
+            }
+            InteriorKind.PLAYER_HOME -> {
+                if (profile != null) {
+                    val hostName = interior.hostPresence?.penName ?: "Ev Sahibi"
+                    when (station.kind) {
+                        InteriorStationKind.HOME_SOFA -> {
+                            viewModelScope.launch {
+                                repository.updateProfileFields(
+                                    currentUserId,
+                                    mapOf(
+                                        "socialNeed" to (profile.socialNeed + 18).coerceAtMost(100),
+                                        "funNeed" to (profile.funNeed + 14).coerceAtMost(100),
+                                        "energy" to (profile.energy + 10).coerceAtMost(100)
+                                    )
+                                )
+                            }
+                            showToast("$hostName ile salon koltuğunda keyifli sohbet! (+18 Sosyal, +14 Eğlence)", "#2F6E7E")
+                        }
+                        InteriorStationKind.HOME_COFFEE_TABLE -> {
+                            viewModelScope.launch {
+                                repository.updateProfileFields(
+                                    currentUserId,
+                                    mapOf(
+                                        "hunger" to (profile.hunger + 22).coerceAtMost(100),
+                                        "energy" to (profile.energy + 22).coerceAtMost(100),
+                                        "socialNeed" to (profile.socialNeed + 16).coerceAtMost(100)
+                                    )
+                                )
+                                grantNeedsShields(satietyTicks = 3, energyTicks = 4)
+                            }
+                            showToast("$hostName sıcak kahve & kurabiye ikram etti! (+22 Açlık, +22 Enerji)", "#C99A4E")
+                        }
+                        InteriorStationKind.HOME_PIANO_BOOK -> {
+                            viewModelScope.launch {
+                                repository.updateProfileFields(
+                                    currentUserId,
+                                    mapOf(
+                                        "inspiration" to (profile.inspiration + 24).coerceAtMost(100),
+                                        "funNeed" to (profile.funNeed + 16).coerceAtMost(100)
+                                    )
+                                )
+                            }
+                            showToast("$hostName kitaplığı & müziğinden ilham aldın! (+24 İlham, +16 Eğlence)", "#4F6F61")
+                        }
+                        else -> Unit
+                    }
                 }
             }
         }
@@ -6780,6 +7126,8 @@ class GameViewModel(
         _cameraYaw.value = 0.25f
         _activeActionLabel.value = "${route.cityTitle} Keşfi"
         VehicleAudioPlayer.playBoardChime()
+        syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+        syncLanPresenceIfNeeded(System.currentTimeMillis(), force = true)
         showToast("${route.destinationStation} peronuna indin! Meydanı gezebilir, yayınevine girebilirsin.", "#2F6E7E")
     }
 

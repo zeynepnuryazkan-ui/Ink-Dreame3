@@ -2645,6 +2645,43 @@ class FurnitureAndCity3DRenderer(
                     shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(2.35f, 0.42f, 0.25f, sx = 0.95f, sy = 0.48f, sz = 1.25f), accentCol, specular = 0.20f)
                 }
             }
+
+            InteriorKind.PLAYER_HOME -> {
+                // Woven living room area rug
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0.0f, 0.035f, -0.35f, sx = 4.6f, sy = 0.03f, sz = 3.6f), accentCol, specular = 0.10f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0.0f, 0.042f, -0.35f, sx = 3.8f, sy = 0.025f, sz = 2.8f), floorAlt, specular = 0.12f)
+
+                // Plush Sofa at (-2.2, -1.9)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-2.25f, 0.36f, -1.95f, sx = 2.35f, sy = 0.52f, sz = 0.96f), accentCol, specular = 0.18f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-2.25f, 0.78f, -2.35f, sx = 2.35f, sy = 0.62f, sz = 0.24f), accentCol, specular = 0.18f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-3.32f, 0.56f, -1.95f, sx = 0.24f, sy = 0.58f, sz = 0.96f), woodDark, specular = 0.20f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-1.18f, 0.56f, -1.95f, sx = 0.24f, sy = 0.58f, sz = 0.96f), woodDark, specular = 0.20f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-2.75f, 0.68f, -2.05f, sx = 0.42f, sy = 0.32f, sz = 0.18f), goldMat, specular = 0.15f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-1.75f, 0.68f, -2.05f, sx = 0.42f, sy = 0.32f, sz = 0.18f), warmBulb, specular = 0.15f)
+
+                // Host Coffee & Tea Corner Table at (2.3, 0.35)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(2.3f, 0.34f, 0.35f, sx = 0.16f, sy = 0.66f, sz = 0.16f), woodDark, specular = 0.35f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(2.3f, 0.70f, 0.35f, sx = 1.15f, sy = 0.08f, sz = 1.15f), woodLight, specular = 0.28f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(2.12f, 0.80f, 0.26f, sx = 0.16f, sy = 0.12f, sz = 0.16f), whiteMat, specular = 0.60f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(2.48f, 0.80f, 0.44f, sx = 0.16f, sy = 0.12f, sz = 0.16f), whiteMat, specular = 0.60f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(2.30f, 0.77f, 0.35f, sx = 0.36f, sy = 0.04f, sz = 0.36f), goldMat, specular = 0.78f)
+
+                // Back-wall Bookshelf & Writing Desk / Upright Piano at (0.4, -3.65)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0.4f, 1.38f, -3.68f, sx = 4.2f, sy = 2.66f, sz = 0.62f), woodDark, specular = 0.18f)
+                val homeBookCols = listOf(
+                    floatArrayOf(0.68f, 0.22f, 0.24f, 1f),
+                    floatArrayOf(0.18f, 0.42f, 0.56f, 1f),
+                    floatArrayOf(0.24f, 0.54f, 0.38f, 1f),
+                    floatArrayOf(0.86f, 0.68f, 0.28f, 1f)
+                )
+                for (row in 0..2) {
+                    val sy = 0.70f + row * 0.70f
+                    for (slot in -3..3) {
+                        val bx = 0.4f + slot * 0.48f
+                        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(bx, sy, -3.45f, sx = 0.30f, sy = 0.40f, sz = 0.24f), homeBookCols[(slot + row + 8) % homeBookCols.size], specular = 0.22f)
+                    }
+                }
+            }
         }
 
         // 5. Soft pulsing floor highlight ring at nearest station or interactive station spots

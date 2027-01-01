@@ -768,5 +768,135 @@ class GameSystemsTest {
         assertEquals(0, seatedDecay.energyDelta)
         assertEquals(0, seatedDecay.hungerDelta) // odd tick indoors halves hunger drain
     }
+
+    @Test
+    fun `online home regions cover moda, ferry districts, and international cities with valid transport routes`() {
+        assertEquals(10, com.example.data.model.ALL_HOME_REGIONS.size)
+        val moda = com.example.data.model.resolveHomeRegion("MODA")
+        assertEquals(com.example.data.model.RegionTransportKind.HOME_MODA, moda.transportKind)
+
+        val karakoy = com.example.data.model.resolveHomeRegion("FERRY_KARAKOY")
+        assertEquals(com.example.data.model.RegionTransportKind.FERRY, karakoy.transportKind)
+        assertEquals(com.example.data.model.FerryRoute.KARAKOY, karakoy.ferryRoute)
+
+        val vienna = com.example.data.model.resolveHomeRegion("TRAIN_VIENNA")
+        assertEquals(com.example.data.model.RegionTransportKind.EXPRESS_TRAIN, vienna.transportKind)
+        assertEquals(com.example.data.model.InternationalTrainRoute.VIENNA_BUDAPEST, vienna.trainRoute)
+
+        val fallback = com.example.data.model.resolveHomeRegion("UNKNOWN_ID")
+        assertEquals("MODA", fallback.id)
+    }
+
+    @Test
+    fun `presence worldMeta roundtrips cleanly inside appearanceJson within 2500 char limit`() {
+        val baseAppearance = """{"eyebrows":"ARCHED","blush":"SOFT"}"""
+        val meta = com.example.data.model.PresenceWorldMeta(
+            activeRegionId = "TRAIN_PARIS",
+            homeRegionId = "FERRY_ADALAR",
+            homeTier = 3,
+            homeFloorStyle = "WALNUT_HERRINGBONE",
+            homeWallStyle = "BOSPHORUS_BLUE",
+            furnitureSummary = "Koltuk, Piyano, Masa"
+        )
+        val encoded = com.example.data.model.embedWorldMetaInAppearanceJson(baseAppearance, meta)
+        assertTrue(encoded.length <= 2500)
+        assertTrue(encoded.contains("ARCHED"))
+
+        val parsed = com.example.data.model.parseWorldMetaFromAppearanceJson(encoded)
+        assertNotNull(parsed)
+        assertEquals("TRAIN_PARIS", parsed?.activeRegionId)
+        assertEquals("FERRY_ADALAR", parsed?.homeRegionId)
+        assertEquals(3, parsed?.homeTier)
+        assertEquals("WALNUT_HERRINGBONE", parsed?.homeFloorStyle)
+        assertEquals("BOSPHORUS_BLUE", parsed?.homeWallStyle)
+        assertEquals("Koltuk, Piyano, Masa", parsed?.furnitureSummary)
+    }
+
+    @Test
+    fun `isPresenceVisibleInZone matches only players in the same district or country`() {
+        val viennaPresence = com.example.data.model.PlayerPresence(
+            userId = "u_vienna",
+            penName = "Lina",
+            appearanceJson = com.example.data.model.embedWorldMetaInAppearanceJson(
+                "",
+                com.example.data.model.PresenceWorldMeta(
+                    activeRegionId = "TRAIN_VIENNA",
+                    homeRegionId = "TRAIN_VIENNA"
+                )
+            )
+        )
+        assertFalse(com.example.data.model.isPresenceVisibleInZone(viennaPresence, null, null))
+        assertFalse(
+            com.example.data.model.isPresenceVisibleInZone(
+                viennaPresence,
+                com.example.data.model.FerryRoute.KARAKOY,
+                null
+            )
+        )
+        assertTrue(
+            com.example.data.model.isPresenceVisibleInZone(
+                viennaPresence,
+                null,
+                com.example.data.model.InternationalTrainRoute.VIENNA_BUDAPEST
+            )
+        )
+    }
+
+    @Test
+    fun `buildInteriorForOnlinePlayerHome builds walkable interior with host and meetup tokens roundtrip`() {
+        val host = com.example.data.model.PlayerPresence(
+            userId = "u_host",
+            penName = "Deniz",
+            appearanceJson = com.example.data.model.embedWorldMetaInAppearanceJson(
+                "",
+                com.example.data.model.PresenceWorldMeta(
+                    activeRegionId = "FERRY_ADALAR",
+                    homeRegionId = "FERRY_ADALAR",
+                    homeTier = 4,
+                    furnitureSummary = "Piyano, Okuma Koltuğu"
+                )
+            )
+        )
+        val interior = com.example.data.model.buildInteriorForOnlinePlayerHome(
+            host = host,
+            returnX = 38.0f,
+            returnZ = 47.4f,
+            returnFacing = 0f
+        )
+        assertEquals(com.example.data.model.InteriorKind.PLAYER_HOME, interior.kind)
+        assertEquals(host.userId, interior.hostPresence?.userId)
+        assertEquals("FERRY_ADALAR", interior.hostHomeRegion?.id)
+        assertTrue(interior.stations.any { it.kind == com.example.data.model.InteriorStationKind.HOME_SOFA })
+        assertTrue(interior.stations.any { it.kind == com.example.data.model.InteriorStationKind.HOME_COFFEE_TABLE })
+        assertTrue(interior.stations.any { it.kind == com.example.data.model.InteriorStationKind.EXIT_DOOR })
+
+        val token = com.example.data.model.buildMeetupInviteVenueToken("TRAIN_PARIS", com.example.data.model.MeetupInviteMode.AT_MY_HOME)
+        val (reg, mode) = com.example.data.model.parseMeetupInviteVenueToken(token)
+        assertEquals("TRAIN_PARIS", reg.id)
+        assertEquals(com.example.data.model.MeetupInviteMode.AT_MY_HOME, mode)
+    }
+
+    @Test
+    fun `room persists relocated homeRegionId in PlayerProfile`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, InkDreamsDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = LocalInkDreamsRepository(db.dao())
+            val profile = PlayerProfile(
+                userId = "u_region_test",
+                fullName = "Ece Kaya",
+                penName = "EceK",
+                homeRegionId = "MODA"
+            )
+            repo.createProfile(profile)
+            repo.updateProfileFields("u_region_test", mapOf("homeRegionId" to "TRAIN_VIENNA"))
+            val updated = repo.observeProfile("u_region_test").first()
+            assertEquals("TRAIN_VIENNA", updated?.homeRegionId)
+        } finally {
+            db.close()
+        }
+    }
 }
 

@@ -184,6 +184,12 @@ class LanMultiplayerManager(
             put("genderFrame", presence.genderFrame.take(24))
             put("facialHair", presence.facialHair.take(24))
             put("appearanceJson", presence.appearanceJson.take(2500))
+            put("activeRegionId", presence.activeRegionId.take(32))
+            put("homeRegionId", presence.homeRegionId.take(32))
+            put("homeTier", presence.homeTier.coerceIn(1, 5))
+            put("homeFloorStyle", presence.homeFloorStyle.take(32))
+            put("homeWallStyle", presence.homeWallStyle.take(32))
+            put("homeFurnitureSummary", presence.homeFurnitureSummary.take(120))
         }.toString()
         broadcastRaw(json)
     }
@@ -361,6 +367,12 @@ class LanMultiplayerManager(
                         genderFrame = json.optString("genderFrame", "FEMININE").take(24),
                         facialHair = json.optString("facialHair", "NONE").take(24),
                         appearanceJson = json.optString("appearanceJson", "").take(2500),
+                        activeRegionId = json.optString("activeRegionId", "MODA").take(32).ifBlank { "MODA" },
+                        homeRegionId = json.optString("homeRegionId", "MODA").take(32).ifBlank { "MODA" },
+                        homeTier = json.optInt("homeTier", 1).coerceIn(1, 5),
+                        homeFloorStyle = json.optString("homeFloorStyle", "OAK_PARQUET").take(32).ifBlank { "OAK_PARQUET" },
+                        homeWallStyle = json.optString("homeWallStyle", "WARM_PLASTER").take(32).ifBlank { "WARM_PLASTER" },
+                        homeFurnitureSummary = json.optString("homeFurnitureSummary", "").take(120),
                         updatedAtMs = now
                     )
                     peerMap[remoteUserId] = presence

@@ -15,12 +15,14 @@ import com.example.data.model.INTERIOR_MAX_X
 import com.example.data.model.INTERIOR_MAX_Z
 import com.example.data.model.INTERIOR_MIN_X
 import com.example.data.model.INTERIOR_MIN_Z
+import com.example.data.model.InteriorKind
 import com.example.data.model.InteriorStation
 import com.example.data.model.InteriorStationKind
 import com.example.data.model.ferryDistrictResidentsAt
 import com.example.data.model.ferrySpotsForRoute
 import com.example.data.model.foreignDistrictResidentsAt
 import com.example.data.model.foreignSpotsForRoute
+import com.example.data.model.isPresenceVisibleInZone
 import com.example.data.model.ShopkeeperSpec
 import com.example.data.model.modaShopkeeper
 import com.example.data.model.shopkeepersForFerryRoute
@@ -129,6 +131,7 @@ sealed interface RayPickResult {
     data class PickedResident(val resident: FerryResidentSnapshot) : RayPickResult
     data class PickedShopkeeper(val shopkeeper: ShopkeeperSpec) : RayPickResult
     data class PickedInteriorStation(val station: InteriorStation) : RayPickResult
+    data class PickedOnlinePlayer(val player: PlayerPresence) : RayPickResult
     data object PickedPool : RayPickResult
     data class PickedGround(val x: Float, val z: Float) : RayPickResult
 }
@@ -359,17 +362,19 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             )
         }
 
-        // 4b. Live Other Writers & Players in Istanbul (Real-time 3D Presence)
+        // 4b. Live Other Writers & Players matching the active district / country (Real-time 3D Presence)
+        val peerGroundY = if (snap.dockedFerryRoute != null || snap.dockedForeignRoute != null) 0.08f else 0.05f
         for (other in snap.onlineOthers) {
             if (other.userId == snap.profile.userId ||
                 other.userId.trim().equals(snap.profile.userId.trim(), ignoreCase = true) ||
                 other.userId.startsWith("npc_") ||
+                !isPresenceVisibleInZone(other, snap.dockedFerryRoute, snap.dockedForeignRoute) ||
                 (abs(other.posX - snap.playerX) < 0.15f && abs(other.posZ - snap.playerZ) < 0.15f)) continue
             val otherAppear = other.toAppearanceParams()
             simRenderer.drawSim(
                 vpMatrix = vpMatrix,
                 x = other.posX.toFloat(),
-                y = 0.05f,
+                y = peerGroundY,
                 z = other.posZ.toFloat(),
                 facingRad = other.facing.toFloat(),
                 appearance = otherAppear,
@@ -632,33 +637,55 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             )
         }
 
-        // 3. One cozy indoor browsing customer adding life to the interior
-        val patronOffset = sin(snap.timeSec * 0.55f) * 0.45f
-        simRenderer.drawSim(
-            vpMatrix = vpMatrix,
-            x = -0.35f + patronOffset,
-            y = 0.04f,
-            z = -2.35f,
-            facingRad = 3.14f,
-            appearance = SimAppearanceParams(
-                skinTone = "#EAC4A6",
-                hairStyle = "WAVY",
-                hairColor = "#3E2723",
-                outfitStyle = "CARDIGAN",
-                outfitColor = "#2F6E7E"
-            ),
-            walkPhase = snap.timeSec * 2.1f,
-            isMoving = abs(cos(snap.timeSec * 0.55f)) > 0.35f,
-            isRunning = false,
-            isSeated = false,
-            isSleeping = false,
-            isTalking = false,
-            timeSec = snap.timeSec,
-            plumbobColorHex = null,
-            mood = SimMood.HAPPY,
-            carryingShoppingBag = true,
-            shoppingBagHex = "#2E8B57"
-        )
+        // 3. Host Sim inside visited PLAYER_HOME, or one cozy indoor browsing patron in public venues
+        val host = interior.hostPresence
+        if (interior.kind == InteriorKind.PLAYER_HOME && host != null) {
+            val hostNear = hypot(snap.playerX + 1.35f, snap.playerZ + 1.15f) < 2.6f
+            simRenderer.drawSim(
+                vpMatrix = vpMatrix,
+                x = -1.35f,
+                y = 0.04f,
+                z = -1.25f,
+                facingRad = 0.25f,
+                appearance = host.toAppearanceParams(),
+                walkPhase = snap.timeSec * 1.5f,
+                isMoving = false,
+                isRunning = false,
+                isSeated = false,
+                isSleeping = false,
+                isTalking = hostNear,
+                timeSec = snap.timeSec,
+                plumbobColorHex = "#2F6E7E",
+                mood = SimMood.HAPPY
+            )
+        } else {
+            val patronOffset = sin(snap.timeSec * 0.55f) * 0.45f
+            simRenderer.drawSim(
+                vpMatrix = vpMatrix,
+                x = -0.35f + patronOffset,
+                y = 0.04f,
+                z = -2.35f,
+                facingRad = 3.14f,
+                appearance = SimAppearanceParams(
+                    skinTone = "#EAC4A6",
+                    hairStyle = "WAVY",
+                    hairColor = "#3E2723",
+                    outfitStyle = "CARDIGAN",
+                    outfitColor = "#2F6E7E"
+                ),
+                walkPhase = snap.timeSec * 2.1f,
+                isMoving = abs(cos(snap.timeSec * 0.55f)) > 0.35f,
+                isRunning = false,
+                isSeated = false,
+                isSleeping = false,
+                isTalking = false,
+                timeSec = snap.timeSec,
+                plumbobColorHex = null,
+                mood = SimMood.HAPPY,
+                carryingShoppingBag = true,
+                shoppingBagHex = "#2E8B57"
+            )
+        }
 
         // 4. Active Player inside the building (carries shopping bag once bought!)
         simRenderer.drawSim(
@@ -688,9 +715,13 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
         val inv = invVpMatrix.copyOf()
         val ray = GlMath.unprojectRay(screenX, screenY, viewW, viewH, inv) ?: return null
 
-        // Indoor walkable interior picking: shopkeeper -> interactive stations -> indoor floor walk
+        // Indoor walkable interior picking: host / shopkeeper -> interactive stations -> indoor floor walk
         val activeInterior = snap.activeInterior
         if (activeInterior != null) {
+            if (activeInterior.kind == InteriorKind.PLAYER_HOME && activeInterior.hostPresence != null) {
+                val ht = GlMath.rayIntersectBox(ray, -1.95f, 0f, -1.85f, -0.75f, 2.05f, -0.65f)
+                if (ht != null) return RayPickResult.PickedOnlinePlayer(activeInterior.hostPresence)
+            }
             activeInterior.shopkeeper?.let { keeper ->
                 val kt = GlMath.rayIntersectBox(ray, -2.75f, 0f, -3.25f, -1.55f, 2.05f, -2.05f)
                 if (kt != null) return RayPickResult.PickedShopkeeper(keeper)
@@ -751,6 +782,27 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             }
         }
         if (bestNpc != null) return RayPickResult.PickedSim(bestNpc)
+
+        // Online players visible in the current district / country
+        var bestOnlineT = Float.MAX_VALUE
+        var bestOnline: PlayerPresence? = null
+        for (other in snap.onlineOthers) {
+            if (other.userId == snap.profile.userId ||
+                other.userId.startsWith("npc_") ||
+                !isPresenceVisibleInZone(other, snap.dockedFerryRoute, snap.dockedForeignRoute)) continue
+            val ox = other.posX.toFloat()
+            val oz = other.posZ.toFloat()
+            val t = GlMath.rayIntersectBox(
+                ray,
+                ox - 0.62f, 0f, oz - 0.62f,
+                ox + 0.62f, 2.1f, oz + 0.62f
+            )
+            if (t != null && t < bestOnlineT) {
+                bestOnlineT = t
+                bestOnline = other
+            }
+        }
+        if (bestOnline != null) return RayPickResult.PickedOnlinePlayer(bestOnline)
 
         // Named Bakkal Amca & Esnaf shopkeepers (Moda, ferry districts, and foreign cities)
         val shopkeepersForPick = when {

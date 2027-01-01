@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.model.ALL_HOME_REGIONS
 import com.example.data.model.BusinessIndustry
 import com.example.data.model.GameSeason
 import com.example.data.model.HomeBillItem
@@ -43,10 +44,12 @@ import com.example.ui.GameViewModel
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.InkNavy
+import com.example.ui.theme.MarmaraTeal
 import com.example.ui.theme.ParchmentBorder
 import com.example.ui.theme.ParchmentLight
 import com.example.ui.theme.SurfaceWhite
 import com.example.ui.theme.Terracotta
+import androidx.compose.material3.OutlinedButton
 
 @Composable
 fun ExpansionSheet(
@@ -63,6 +66,7 @@ fun ExpansionSheet(
     tenantLeases: Map<String, TenantLeaseState> = emptyMap(),
     shopkeeperLoyalty: Map<String, Int> = emptyMap(),
     workStreak: Int = 0,
+    currentHomeRegionId: String = "MODA",
     onOpenCourthouse: () -> Unit = {},
     onClose: () -> Unit
 ) {
@@ -147,6 +151,66 @@ fun ExpansionSheet(
                         playerEnergy = playerEnergy,
                         onRunGig = viewModel::runNeighborhoodGig
                     )
+                }
+
+                // Online Home District / Country Selection
+                item {
+                    Text("Ana Ev Konumu · Semt & Ülke Seçimi", style = MaterialTheme.typography.titleMedium, color = InkNavy)
+                }
+                items(ALL_HOME_REGIONS, key = { it.id }) { region ->
+                    val isCurrentHome = region.id == currentHomeRegionId
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = SurfaceWhite,
+                        border = BorderStroke(if (isCurrentHome) 2.dp else 1.dp, if (isCurrentHome) MarmaraTeal else ParchmentBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("${region.label} (${region.countryBadge})", style = MaterialTheme.typography.titleSmall, color = InkNavy)
+                                    Text("${region.transportKind.label} · ${region.description}", style = MaterialTheme.typography.bodySmall, color = InkMuted)
+                                    Text(
+                                        if (region.relocateCost == 0L) "Merkez Ev (Ücretsiz)" else "Taşınma Bedeli: ₺${region.relocateCost}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Terracotta
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (isCurrentHome) {
+                                    OutlinedButton(
+                                        onClick = { viewModel.travelToRegionInstant(region) },
+                                        modifier = Modifier.weight(1f).testTag("visit_own_region_${region.id}")
+                                    ) {
+                                        Text("Evime Git ✓")
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = { viewModel.relocateHomeRegion(region.id) },
+                                        enabled = playerMoney >= region.relocateCost,
+                                        colors = ButtonDefaults.buttonColors(containerColor = MarmaraTeal),
+                                        modifier = Modifier.weight(1f).testTag("relocate_home_${region.id}")
+                                    ) {
+                                        Text("Evi Buraya Taşı", color = SurfaceWhite)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { viewModel.travelToRegionInstant(region) },
+                                        modifier = Modifier.weight(1f).testTag("travel_region_${region.id}")
+                                    ) {
+                                        Text("Semte Git")
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // Season Selector

@@ -892,6 +892,10 @@ fun GameWorldScreen(
                     onPetCat = viewModel::petCat,
                     onBoardVehicle = { vehicle -> viewModel.boardVehicleById(vehicle.id) },
                     onSwimInPool = viewModel::swimInPool,
+                    onChatOnlinePlayer = viewModel::interactWithOnlinePlayerChat,
+                    onBuyCoffeeOnlinePlayer = viewModel::buyCoffeeFor,
+                    onVisitOnlinePlayerHome = viewModel::visitOnlinePlayerHome,
+                    onAddFriendOnlinePlayer = viewModel::sendFriendRequest,
                     activeSpecialDay = activeSpecialDay,
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -1140,7 +1144,10 @@ fun GameWorldScreen(
                     onSendFriendRequestByCode = viewModel::sendFriendRequestByCode,
                     onBuyCoffee = viewModel::buyCoffeeFor,
                     onSendMarriageProposal = viewModel::sendMarriageProposal,
-                    onRespondEvent = viewModel::respondToSocialEvent
+                    onRespondEvent = viewModel::respondToSocialEvent,
+                    onMeetPlayer = viewModel::meetOnlinePlayer,
+                    onVisitHome = viewModel::visitOnlinePlayerHome,
+                    onSendMeetupInvite = viewModel::sendMeetupInvite
                 )
             }
             ActivePanel.SHOWCASE -> {
@@ -1267,6 +1274,7 @@ fun GameWorldScreen(
                     tenantLeases = tenantLeases,
                     shopkeeperLoyalty = shopkeeperLoyalty,
                     workStreak = workStreak,
+                    currentHomeRegionId = profile.homeRegionId,
                     onOpenCourthouse = viewModel::openCourthouse,
                     onClose = viewModel::closePanel
                 )

@@ -23,7 +23,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         InventoryItemEntity::class,
         SavedCharacterEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class InkDreamsDatabase : RoomDatabase() {
@@ -101,6 +101,12 @@ abstract class InkDreamsDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE player_profiles ADD COLUMN homeRegionId TEXT NOT NULL DEFAULT 'MODA'")
+            }
+        }
+
         fun getInstance(context: Context): InkDreamsDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -108,7 +114,7 @@ abstract class InkDreamsDatabase : RoomDatabase() {
                     InkDreamsDatabase::class.java,
                     "ink_and_dreams_local.db"
                 )
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     .build()
                     .also { INSTANCE = it }
             }

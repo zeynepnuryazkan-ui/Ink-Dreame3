@@ -282,6 +282,17 @@ class LocalInkDreamsRepository(
                     outfitColor = "#2F6E7E",
                     glassesOn = true,
                     spouseName = "",
+                    appearanceJson = com.example.data.model.embedWorldMetaInAppearanceJson(
+                        "",
+                        com.example.data.model.PresenceWorldMeta(
+                            activeRegionId = "MODA",
+                            homeRegionId = "FERRY_KARAKOY",
+                            homeTier = 2,
+                            homeFloorStyle = "WALNUT_HERRINGBONE",
+                            homeWallStyle = "SAGE_BOTANICAL",
+                            furnitureSummary = "Kadife Koltuk, Espresso Köşesi, Kitaplık"
+                        )
+                    ),
                     updatedAtMs = now
                 ),
                 PlayerPresenceEntity(
@@ -318,6 +329,17 @@ class LocalInkDreamsRepository(
                     outfitColor = "#4F6F61",
                     glassesOn = true,
                     spouseName = "",
+                    appearanceJson = com.example.data.model.embedWorldMetaInAppearanceJson(
+                        "",
+                        com.example.data.model.PresenceWorldMeta(
+                            activeRegionId = "MODA",
+                            homeRegionId = "FERRY_ADALAR",
+                            homeTier = 3,
+                            homeFloorStyle = "OAK_PARQUET",
+                            homeWallStyle = "BOSPHORUS_BLUE",
+                            furnitureSummary = "Deniz Manzaralı Masa, Piyano, Okuma Koltuğu"
+                        )
+                    ),
                     updatedAtMs = now
                 ),
                 PlayerPresenceEntity(
@@ -336,6 +358,17 @@ class LocalInkDreamsRepository(
                     outfitColor = "#8E5C3E",
                     glassesOn = false,
                     spouseName = "",
+                    appearanceJson = com.example.data.model.embedWorldMetaInAppearanceJson(
+                        "",
+                        com.example.data.model.PresenceWorldMeta(
+                            activeRegionId = "MODA",
+                            homeRegionId = "TRAIN_VIENNA",
+                            homeTier = 2,
+                            homeFloorStyle = "TERRACOTTA_TILE",
+                            homeWallStyle = "CREAM_LINEN",
+                            furnitureSummary = "Kuyruklu Piyano, Şömine, Deri Koltuk"
+                        )
+                    ),
                     updatedAtMs = now
                 ),
                 PlayerPresenceEntity(
@@ -1026,6 +1059,7 @@ class LocalInkDreamsRepository(
                 homeFloorStyle = (fields["homeFloorStyle"] as? String)?.take(40) ?: current.homeFloorStyle,
                 homeWallStyle = (fields["homeWallStyle"] as? String)?.take(40) ?: current.homeWallStyle,
                 homeTier = (fields["homeTier"] as? Number)?.toInt()?.coerceIn(1, 5) ?: current.homeTier,
+                homeRegionId = (fields["homeRegionId"] as? String)?.take(32)?.ifBlank { current.homeRegionId } ?: current.homeRegionId,
                 posX = (fields["posX"] as? Number)?.toDouble() ?: current.posX,
                 posZ = (fields["posZ"] as? Number)?.toDouble() ?: current.posZ,
                 facing = (fields["facing"] as? Number)?.toDouble() ?: current.facing,

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material.icons.rounded.ChildCare
+import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsBoat
 import androidx.compose.material.icons.rounded.DirectionsCar
@@ -30,7 +31,9 @@ import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Handshake
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalTaxi
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.Pool
 import androidx.compose.material.icons.rounded.SentimentVerySatisfied
@@ -57,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.DistrictVenue
 import com.example.data.model.FurnitureKind
 import com.example.data.model.PlacedFurniture
+import com.example.data.model.PlayerPresence
 import com.example.data.model.PlayerProfile
 import com.example.data.model.SimNpcState
 import com.example.data.model.SimRole
@@ -65,6 +69,8 @@ import com.example.data.model.StreetCatState
 import com.example.data.model.VehicleKind
 import com.example.data.model.VehicleState
 import com.example.data.model.WorldTapTarget
+import com.example.data.model.resolvedActiveRegion
+import com.example.data.model.resolvedHomeRegion
 import com.example.ui.SimInteraction
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.InkNavyDeep
@@ -89,6 +95,10 @@ fun SimsPieActionCard(
     onPetCat: (StreetCatState) -> Unit = {},
     onBoardVehicle: (VehicleState) -> Unit = {},
     onSwimInPool: () -> Unit = {},
+    onChatOnlinePlayer: (PlayerPresence) -> Unit = {},
+    onBuyCoffeeOnlinePlayer: (PlayerPresence) -> Unit = {},
+    onVisitOnlinePlayerHome: (PlayerPresence) -> Unit = {},
+    onAddFriendOnlinePlayer: (PlayerPresence) -> Unit = {},
     activeSpecialDay: SpecialDayTheme = SpecialDayTheme.NONE,
     modifier: Modifier = Modifier
 ) {
@@ -495,6 +505,51 @@ fun SimsPieActionCard(
                         Icon(Icons.Rounded.Pool, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Havuzda Yüz & Serinle", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                is WorldTapTarget.OnlinePlayer -> {
+                    val peer = target.player
+                    val activeRegion = peer.resolvedActiveRegion()
+                    val homeRegion = peer.resolvedHomeRegion()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (peer.spouseName.isNotBlank()) "${peer.penName} ♥" else peer.penName,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = ParchmentLight
+                            )
+                            Text(
+                                text = "Konum: ${activeRegion.shortLabel} · Evi: ${homeRegion.shortLabel}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BrassGold
+                            )
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Kapat", tint = ParchmentLight)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PieButton(Icons.Rounded.Forum, "Sohbet Et", MarmaraTeal, Modifier.weight(1f).testTag("online_player_chat_button")) {
+                            onChatOnlinePlayer(peer)
+                        }
+                        PieButton(Icons.Rounded.Home, "Evine Gir", BrassGold, Modifier.weight(1f).testTag("online_player_visit_home_button"), textDark = true) {
+                            onVisitOnlinePlayerHome(peer)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PieButton(Icons.Rounded.Coffee, "Kahve (90₺)", Terracotta, Modifier.weight(1f).testTag("online_player_coffee_button")) {
+                            onBuyCoffeeOnlinePlayer(peer)
+                            onDismiss()
+                        }
+                        PieButton(Icons.Rounded.PersonAdd, "Arkadaş Ekle", ModaSage, Modifier.weight(1f).testTag("online_player_friend_button")) {
+                            onAddFriendOnlinePlayer(peer)
+                            onDismiss()
+                        }
                     }
                 }
 

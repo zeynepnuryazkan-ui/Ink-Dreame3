@@ -748,6 +748,7 @@ data class PlayerProfile(
     val homeFloorStyle: String = HomeFloorStyle.OAK_PARQUET.name,
     val homeWallStyle: String = HomeWallStyle.WARM_PLASTER.name,
     val homeTier: Int = 1,
+    val homeRegionId: String = "MODA",
     val appearanceJson: String = "",
     val visitedCountries: String = "",
     val lastSeenMs: Long = 0L,
@@ -961,6 +962,12 @@ data class PlayerPresence(
     val genderFrame: String = "FEMININE",
     val facialHair: String = "NONE",
     val appearanceJson: String = "",
+    val activeRegionId: String = "MODA",
+    val homeRegionId: String = "MODA",
+    val homeTier: Int = 1,
+    val homeFloorStyle: String = HomeFloorStyle.OAK_PARQUET.name,
+    val homeWallStyle: String = HomeWallStyle.WARM_PLASTER.name,
+    val homeFurnitureSummary: String = "",
     val updatedAtMs: Long = System.currentTimeMillis()
 )
 
@@ -1350,6 +1357,7 @@ sealed interface WorldTapTarget {
     data class NeighborhoodVenue(val venue: DistrictVenue) : WorldTapTarget
     data class StreetCat(val cat: StreetCatState) : WorldTapTarget
     data class Vehicle(val vehicle: VehicleState) : WorldTapTarget
+    data class OnlinePlayer(val player: PlayerPresence) : WorldTapTarget
     data object SwimmingPool : WorldTapTarget
 }
 
