@@ -160,7 +160,10 @@ class Sim3DRenderer(
         plumbobColorHex: String? = null,
         mood: SimMood = SimMood.HAPPY,
         isLaughing: Boolean = false,
-        isBathing: Boolean = false
+        isBathing: Boolean = false,
+        carryingShoppingBag: Boolean = false,
+        shoppingBagHex: String = "#D49B54",
+        apronColorHex: String? = null
     ) {
         val skin = GlMath.parseHexToRgba(appearance.skinTone, 1f, 0xFFF6DFD2.toInt())
         val skinShadow = GlMath.shadeRgba(skin, 0.89f)
@@ -388,6 +391,40 @@ class Sim3DRenderer(
         // Outer Layer (Open Cardigan, Trench Coat, Blazer, Vest, Sweater collar, Sport trim)
         drawOuterLayerDetails(vpMatrix, resolvedTop, chestW, chestD, waistW, hipW, build, outerCol, outerDark, outerLight, breath)
 
+        // Optional Shopkeeper / Bakkal Amca Bib Apron
+        if (!apronColorHex.isNullOrBlank()) {
+            val apronCol = GlMath.parseHexToRgba(apronColorHex, 1f, 0xFF2E8B57.toInt())
+            val apronDark = GlMath.shadeRgba(apronCol, 0.78f)
+            val apronLight = GlMath.shadeRgba(apronCol, 1.14f)
+            // Chest bib
+            copyMat(partMat, spineMat)
+            Matrix.translateM(partMat, 0, 0f, 0.28f + breath * 0.6f, chestD * 0.50f + 0.014f)
+            Matrix.scaleM(partMat, 0, chestW * 0.66f, 0.28f, 0.022f)
+            shader.drawMesh(meshes.cube, vpMatrix, partMat, apronCol, specular = 0.08f)
+            // Waist apron skirt
+            copyMat(partMat, pelvisMat)
+            Matrix.translateM(partMat, 0, 0f, -0.05f, 0.105f * build)
+            Matrix.scaleM(partMat, 0, hipW * 0.88f, 0.36f, 0.028f)
+            shader.drawMesh(meshes.cube, vpMatrix, partMat, apronCol, specular = 0.08f)
+            // Waist tie band
+            copyMat(partMat, pelvisMat)
+            Matrix.translateM(partMat, 0, 0f, 0.125f, 0.01f)
+            Matrix.scaleM(partMat, 0, waistW * 1.07f, 0.036f, 0.21f * build)
+            shader.drawMesh(meshes.capsule, vpMatrix, partMat, apronDark, specular = 0.10f)
+            // Front pocket for pen & receipt notebook
+            copyMat(partMat, pelvisMat)
+            Matrix.translateM(partMat, 0, 0f, -0.02f, 0.124f * build)
+            Matrix.scaleM(partMat, 0, hipW * 0.42f, 0.12f, 0.018f)
+            shader.drawMesh(meshes.cube, vpMatrix, partMat, apronLight, specular = 0.09f)
+            // Neck straps
+            for (side in floatArrayOf(-1f, 1f)) {
+                copyMat(partMat, spineMat)
+                Matrix.translateM(partMat, 0, side * chestW * 0.24f, 0.44f + breath * 0.6f, chestD * 0.34f)
+                Matrix.scaleM(partMat, 0, 0.024f, 0.09f, 0.022f)
+                shader.drawMesh(meshes.cube, vpMatrix, partMat, apronDark, specular = 0.08f)
+            }
+        }
+
         // Jewelry: Necklaces (Choker + Cross pendant, Gold Chain, Pearl)
         drawNecklace(vpMatrix, neckEnum, chestD, breath, build)
 
@@ -444,7 +481,14 @@ class Sim3DRenderer(
         val cuffColor = if (longSleeves) outerCol else skin
 
         drawArm(vpMatrix, -shoulderX, shoulderY, armSwingL, elbowBendL, -outArmDeg, armLen, build, sleeveColor, cuffColor, skin, ringEnum)
-        drawArm(vpMatrix, shoulderX, shoulderY, armSwingR, elbowBendR, outArmDeg, armLen, build, sleeveColor, cuffColor, skin, ringEnum)
+        drawArm(
+            vpMatrix, shoulderX, shoulderY,
+            if (carryingShoppingBag && !isSeated && !isSleeping) armSwingR * 0.45f - 8f else armSwingR,
+            if (carryingShoppingBag && !isSeated && !isSleeping) -28f else elbowBendR,
+            outArmDeg, armLen, build, sleeveColor, cuffColor, skin, ringEnum,
+            carryingShoppingBag = carryingShoppingBag && !isSleeping && !isBathing,
+            shoppingBagHex = shoppingBagHex
+        )
 
         // --- NECK & EXPRESSIVE SCULPTED HEAD ---
         val neckW = (if (isMasc) 0.108f else 0.088f) * build
@@ -796,7 +840,9 @@ class Sim3DRenderer(
         sleeveCol: FloatArray,
         cuffCol: FloatArray,
         skinCol: FloatArray,
-        ringAccessory: RingAccessory
+        ringAccessory: RingAccessory,
+        carryingShoppingBag: Boolean = false,
+        shoppingBagHex: String = "#D49B54"
     ) {
         val upperLen = 0.27f * armLen
         val foreLen = 0.24f * armLen
@@ -852,6 +898,34 @@ class Sim3DRenderer(
         if (offsetX > 0f) Matrix.scaleM(partMat, 0, -0.092f * build, 0.118f, 0.088f * build)
         else Matrix.scaleM(partMat, 0, 0.092f * build, 0.118f, 0.088f * build)
         shader.drawMesh(meshes.sculptedHand, vpMatrix, partMat, skinCol, specular = 0.15f, skinSubsurface = 0.32f)
+
+        // Held 3D shopping bag / kraft paper grocery bag (kese kâğıdı)
+        if (carryingShoppingBag) {
+            val bagCol = GlMath.parseHexToRgba(shoppingBagHex, 1f, 0xFFD49B54.toInt())
+            val bagDark = GlMath.shadeRgba(bagCol, 0.78f)
+            // Twin paper handles attached to fingers
+            for (hx in floatArrayOf(-0.045f, 0.045f)) {
+                copyMat(partMat, endJointMat)
+                Matrix.translateM(partMat, 0, hx, -0.095f, 0.004f)
+                Matrix.scaleM(partMat, 0, 0.016f, 0.095f, 0.018f)
+                shader.drawMesh(meshes.cube, vpMatrix, partMat, bagDark, specular = 0.10f)
+            }
+            // Bag main body
+            copyMat(partMat, endJointMat)
+            Matrix.translateM(partMat, 0, 0f, -0.23f, 0.008f)
+            Matrix.scaleM(partMat, 0, 0.15f, 0.24f, 0.10f)
+            shader.drawMesh(meshes.cube, vpMatrix, partMat, bagCol, specular = 0.12f)
+            // Crisp baguette / fresh greens peeking from top
+            copyMat(partMat, endJointMat)
+            Matrix.translateM(partMat, 0, -0.032f, -0.105f, 0.01f)
+            Matrix.rotateM(partMat, 0, 14f, 0f, 0f, 1f)
+            Matrix.scaleM(partMat, 0, 0.038f, 0.09f, 0.038f)
+            shader.drawMesh(meshes.capsule, vpMatrix, partMat, floatArrayOf(0.84f, 0.64f, 0.36f, 1f), specular = 0.08f)
+            copyMat(partMat, endJointMat)
+            Matrix.translateM(partMat, 0, 0.036f, -0.105f, 0.006f)
+            Matrix.scaleM(partMat, 0, 0.045f, 0.055f, 0.04f)
+            shader.drawMesh(meshes.sphere, vpMatrix, partMat, floatArrayOf(0.24f, 0.62f, 0.30f, 1f), specular = 0.08f)
+        }
 
         // Finger rings (Silver or Gold)
         if (ringAccessory != RingAccessory.NONE) {

@@ -124,9 +124,12 @@ import com.example.ui.panels.FerryVenueSheet
 import com.example.ui.panels.ForeignPublisherSheet
 import com.example.ui.panels.ForeignStopPromptDialog
 import com.example.ui.panels.ForeignVenuePromptPill
+import com.example.ui.panels.BakkalShopSheet
 import com.example.ui.panels.ForeignVenueSheet
 import com.example.ui.panels.HospitalSheet
 import com.example.ui.panels.IstanbulDistrictMapSheet
+import com.example.ui.panels.ResidentInteractionCard
+import com.example.ui.panels.ShopkeeperCard
 import com.example.ui.panels.OfflineWelcomeDialog
 import com.example.ui.panels.PharmacySheet
 import com.example.ui.panels.PublisherMeetingSheet
@@ -221,6 +224,11 @@ fun GameWorldScreen(
     val activeForeignVenueSpot by viewModel.activeForeignVenueSpot.collectAsStateWithLifecycle()
     val nearbyForeignSpot by viewModel.nearbyForeignSpot.collectAsStateWithLifecycle()
     val showExpandedMiniMap by viewModel.showExpandedMiniMap.collectAsStateWithLifecycle()
+    val activeBakkalShop by viewModel.activeBakkalShop.collectAsStateWithLifecycle()
+    val selectedResident by viewModel.selectedResident.collectAsStateWithLifecycle()
+    val selectedShopkeeper by viewModel.selectedShopkeeper.collectAsStateWithLifecycle()
+    val shopkeeperLoyalty by viewModel.shopkeeperLoyalty.collectAsStateWithLifecycle()
+    val claimedShopkeeperTreats by viewModel.claimedShopkeeperTreats.collectAsStateWithLifecycle()
     val vehiclePrompt by viewModel.vehiclePrompt.collectAsStateWithLifecycle()
     val courthouseSession by viewModel.courthouseSession.collectAsStateWithLifecycle()
     val visualNovelState by viewModel.visualNovelState.collectAsStateWithLifecycle()
@@ -898,6 +906,41 @@ fun GameWorldScreen(
                     onClose = viewModel::closeForeignSpotSheet,
                     onPrimaryAction = { viewModel.performForeignSpotAction(foreignSpot, secondary = false) },
                     onSecondaryAction = { viewModel.performForeignSpotAction(foreignSpot, secondary = true) }
+                )
+            }
+
+            activeBakkalShop?.let { shop ->
+                val loyalty = shop.shopkeeper?.let { shopkeeperLoyalty[it.id] ?: 0 } ?: 0
+                BakkalShopSheet(
+                    shop = shop,
+                    playerMoney = profile.money,
+                    loyaltyPoints = loyalty,
+                    onClose = viewModel::closeBakkalShop,
+                    onBuyConsume = { product -> viewModel.buyShopProduct(product, consumeNow = true) },
+                    onBuyToBag = { product -> viewModel.buyShopProduct(product, consumeNow = false) },
+                    onBuyVeresiye = { product -> viewModel.buyShopProductOnVeresiye(product) }
+                )
+            }
+
+            selectedShopkeeper?.let { keeper ->
+                ShopkeeperCard(
+                    shopkeeper = keeper,
+                    loyaltyPoints = shopkeeperLoyalty[keeper.id] ?: 0,
+                    treatClaimed = keeper.id in claimedShopkeeperTreats,
+                    onClose = viewModel::closeShopkeeperCard,
+                    onOpenCounter = { viewModel.openShopFromShopkeeper(keeper) },
+                    onChat = { viewModel.chatWithShopkeeper(keeper) },
+                    onClaimTreat = { viewModel.claimShopkeeperTreat(keeper) }
+                )
+            }
+
+            selectedResident?.let { resident ->
+                ResidentInteractionCard(
+                    resident = resident,
+                    onClose = viewModel::closeResidentCard,
+                    onGreet = { viewModel.greetResident(resident) },
+                    onAskTip = { viewModel.askResidentTip(resident) },
+                    onGoToShop = viewModel::visitResidentShop
                 )
             }
 

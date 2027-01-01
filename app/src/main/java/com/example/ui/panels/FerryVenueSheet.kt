@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.LocalCafe
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.ShoppingBasket
 import androidx.compose.material.icons.rounded.Stairs
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Button
@@ -406,4 +407,5 @@ private fun venueIconFor(category: FerrySpotCategory): ImageVector = when (categ
     FerrySpotCategory.STEPS -> Icons.Rounded.Stairs
     FerrySpotCategory.LANDMARK -> Icons.Rounded.Place
     FerrySpotCategory.PUBLISHER -> Icons.Rounded.AutoStories
+    FerrySpotCategory.GROCERY -> Icons.Rounded.ShoppingBasket
 }

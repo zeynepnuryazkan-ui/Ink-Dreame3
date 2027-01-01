@@ -550,40 +550,75 @@ fun findNearestForeignSpot(
 }
 
 fun foreignDistrictResidentsAt(route: InternationalTrainRoute, timeSec: Float): List<FerryResidentSnapshot> {
-    val specs = FOREIGN_RESIDENT_SPECS.filter { it.route == route }
-    return specs.map { spec ->
-        val pts = spec.waypoints
-        val count = pts.size
-        if (count < 2) {
-            val (px, pz) = pts.firstOrNull() ?: (0f to -70.6f)
-            return@map FerryResidentSnapshot(
-                spec.id, spec.name, px, pz, 0f, false,
-                spec.skinTone, spec.hairStyle, spec.hairColor, spec.outfitStyle, spec.outfitColor
+    val spots = foreignSpotsForRoute(route)
+    val bakery = spots.firstOrNull { it.category == FerrySpotCategory.BAKERY }
+    val bookstore = spots.firstOrNull { it.category == FerrySpotCategory.BOOKSTORE }
+    val cafe = spots.firstOrNull { it.category == FerrySpotCategory.CAFE }
+    return FOREIGN_RESIDENT_SPECS
+        .filter { it.route == route }
+        .mapIndexed { idx, spec ->
+            val stops = when (idx % 3) {
+                0 -> bakery?.let {
+                    listOf(
+                        ResidentShopStop(
+                            waypointIndex = 0,
+                            shopId = it.id,
+                            shopTitle = it.title,
+                            faceX = it.x,
+                            faceZ = it.z,
+                            pauseSec = 4.2f,
+                            boughtText = "Yöresel taze lezzet aldı",
+                            tipText = "${it.title} fırından yeni çıkanlarla dolu!",
+                            bagColorHex = "#D4882A"
+                        )
+                    )
+                }.orEmpty()
+                1 -> cafe?.let {
+                    listOf(
+                        ResidentShopStop(
+                            waypointIndex = 0,
+                            shopId = it.id,
+                            shopTitle = it.title,
+                            faceX = it.x,
+                            faceZ = it.z,
+                            pauseSec = 3.8f,
+                            boughtText = "Paket kahve aldı",
+                            tipText = "${it.title} sakin bir yazı molası için birebir.",
+                            bagColorHex = "#B96A42"
+                        )
+                    )
+                }.orEmpty()
+                else -> bookstore?.let {
+                    listOf(
+                        ResidentShopStop(
+                            waypointIndex = 0,
+                            shopId = it.id,
+                            shopTitle = it.title,
+                            faceX = it.x,
+                            faceZ = it.z,
+                            pauseSec = 4.4f,
+                            boughtText = "Yeni bir roman seçti",
+                            tipText = "${it.title} raflarına mutlaka göz at!",
+                            bagColorHex = "#2F6E7E"
+                        )
+                    )
+                }.orEmpty()
+            }
+            evaluateResidentTimeline(
+                id = spec.id,
+                name = spec.name,
+                waypoints = spec.waypoints,
+                shopStops = stops,
+                speed = spec.speed,
+                phaseOffset = spec.phaseOffset,
+                timeSec = timeSec,
+                skinTone = spec.skinTone,
+                hairStyle = spec.hairStyle,
+                hairColor = spec.hairColor,
+                outfitStyle = spec.outfitStyle,
+                outfitColor = spec.outfitColor,
+                defaultActivityText = "${route.cityTitle} sokaklarında yürüyüşte",
+                defaultTipText = "${route.cityTitle} meydanındaki pasajdan üst sokağa geçebilirsin!"
             )
         }
-        val segmentLengths = FloatArray(count) { i ->
-            val a = pts[i]
-            val b = pts[(i + 1) % count]
-            hypot(b.first - a.first, b.second - a.second).coerceAtLeast(0.01f)
-        }
-        val totalLen = segmentLengths.sum().coerceAtLeast(0.01f)
-        var d = ((timeSec * spec.speed) + spec.phaseOffset * totalLen) % totalLen
-        if (d < 0f) d += totalLen
-        var idx = 0
-        while (idx < count - 1 && d > segmentLengths[idx]) {
-            d -= segmentLengths[idx]
-            idx++
-        }
-        val a = pts[idx]
-        val b = pts[(idx + 1) % count]
-        val t = (d / segmentLengths[idx]).coerceIn(0f, 1f)
-        val x = a.first + (b.first - a.first) * t
-        val z = a.second + (b.second - a.second) * t
-        val facing = atan2(b.first - a.first, b.second - a.second)
-        val wobble = sin(timeSec * 0.4f + spec.phaseOffset) * 0.03f
-        FerryResidentSnapshot(
-            spec.id, spec.name, x + wobble, z, facing, true,
-            spec.skinTone, spec.hairStyle, spec.hairColor, spec.outfitStyle, spec.outfitColor
-        )
-    }
 }

@@ -80,6 +80,7 @@ import com.example.data.model.FerrySpotCategory
 import com.example.data.model.ForeignDistrictSpot
 import com.example.data.model.InternationalTrainRoute
 import com.example.data.model.PlayerPresence
+import com.example.data.model.RoutineActivity
 import com.example.data.model.SimNpcState
 import com.example.data.model.ferryDistrictBounds
 import com.example.data.model.ferryDistrictResidentsAt
@@ -87,6 +88,8 @@ import com.example.data.model.ferrySpotsForRoute
 import com.example.data.model.foreignDistrictBounds
 import com.example.data.model.foreignDistrictResidentsAt
 import com.example.data.model.foreignSpotsForRoute
+import com.example.data.model.modaShopkeeper
+import com.example.data.model.shopkeepersForFerryRoute
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.EditorialSerif
 import com.example.ui.theme.InkMuted
@@ -940,11 +943,17 @@ private fun ForeignDistrictMapCanvas(
             }
         }
 
-        // Strolling locals
+        // Strolling & shopping locals (gold badge when carrying a shopping bag)
         for (res in residents) {
             val rp = toScreen(res.x, res.z)
-            drawCircle(color = Color(0xFF3B7E34), radius = if (compact) 2.2f else 4.0f, center = rp)
-            drawCircle(color = Color.White, radius = if (compact) 2.2f else 4.0f, center = rp, style = Stroke(1f))
+            val dotColor = if (res.carryingBag) Color(0xFFD4882A) else Color(0xFF3B7E34)
+            val radius = if (compact) {
+                if (res.carryingBag) 2.8f else 2.2f
+            } else {
+                if (res.carryingBag) 4.8f else 4.0f
+            }
+            drawCircle(color = dotColor, radius = radius, center = rp)
+            drawCircle(color = Color.White, radius = radius, center = rp, style = Stroke(1f))
         }
 
         if (showPlayer) {
@@ -1081,11 +1090,34 @@ private fun FerryDistrictMapCanvas(
             }
         }
 
-        // Ambient strolling locals
+        // Ambient strolling & shopping locals (gold badge when carrying a shopping bag)
         for (res in residents) {
             val rp = toScreen(res.x, res.z)
-            drawCircle(color = Color(0xFF3B7E34), radius = if (compact) 2.5f else 4.2f, center = rp)
-            drawCircle(color = Color.White, radius = if (compact) 2.5f else 4.2f, center = rp, style = Stroke(1f))
+            val dotColor = if (res.carryingBag) Color(0xFFD4882A) else Color(0xFF3B7E34)
+            val radius = if (compact) {
+                if (res.carryingBag) 3.1f else 2.5f
+            } else {
+                if (res.carryingBag) 5.0f else 4.2f
+            }
+            drawCircle(color = dotColor, radius = radius, center = rp)
+            drawCircle(color = Color.White, radius = radius, center = rp, style = Stroke(1f))
+        }
+
+        // Named shopkeeper (Bakkal Amca / Esnaf) apron badge
+        for (keeper in shopkeepersForFerryRoute(route)) {
+            val kp = toScreen(keeper.x, keeper.z)
+            val s = if (compact) 5.6f else 8.8f
+            drawRect(
+                color = Color(0xFF2E8B57),
+                topLeft = Offset(kp.x - s * 0.5f, kp.y - s * 0.5f),
+                size = Size(s, s)
+            )
+            drawRect(
+                color = Color.White,
+                topLeft = Offset(kp.x - s * 0.5f, kp.y - s * 0.5f),
+                size = Size(s, s),
+                style = Stroke(1.2f)
+            )
         }
 
         // Player dot + facing triangle
@@ -1175,14 +1207,29 @@ private fun ModaNeighborhoodMapCanvas(
             drawCircle(color = parseHexColor(v.roofHex, Terracotta), radius = 4.2f, center = pos)
         }
 
-        // NPC dots
+        // NPC dots (green outline when heading to/from Moda Bakkalı)
         for (npc in simNpcs) {
-            drawCircle(color = Color(0xFFE5B96B), radius = 2.6f, center = toScreen(npc.posX, npc.posZ))
+            val isShopping = npc.routine == RoutineActivity.SHOPPING
+            val center = toScreen(npc.posX, npc.posZ)
+            drawCircle(
+                color = if (isShopping) Color(0xFFD4882A) else Color(0xFFE5B96B),
+                radius = if (isShopping) 3.6f else 2.6f,
+                center = center
+            )
+            if (isShopping) {
+                drawCircle(color = Color(0xFF2E8B57), radius = 3.8f, center = center, style = Stroke(1.2f))
+            }
         }
         // Online player dots
         for (other in onlinePlayers) {
             drawCircle(color = Color(0xFF35B5C4), radius = 3.2f, center = toScreen(other.posX.toFloat(), other.posZ.toFloat()))
         }
+
+        // Moda Bakkalı shopkeeper (Rıza Amca) marker
+        val modaKeeper = modaShopkeeper()
+        val mkp = toScreen(modaKeeper.x, modaKeeper.z)
+        drawRect(color = Color(0xFF2E8B57), topLeft = Offset(mkp.x - 4.0f, mkp.y - 4.0f), size = Size(8.0f, 8.0f))
+        drawRect(color = Color.White, topLeft = Offset(mkp.x - 4.0f, mkp.y - 4.0f), size = Size(8.0f, 8.0f), style = Stroke(1.1f))
 
         drawPlayerArrow(toScreen(playerX, playerZ), playerFacing, if (showLabels) 8.5f else 6.5f)
     }

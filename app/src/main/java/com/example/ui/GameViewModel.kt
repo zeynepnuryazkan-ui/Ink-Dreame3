@@ -99,16 +99,26 @@ import com.example.data.model.furnitureFrontSpot
 import com.example.data.model.homeGridToWorld
 import com.example.data.model.homeTierSpecFor
 import com.example.data.model.isInsideHouse
+import com.example.data.model.ActiveBakkalShop
 import com.example.data.model.FerryDistrictSpot
+import com.example.data.model.FerryResidentSnapshot
 import com.example.data.model.FerrySpotCategory
 import com.example.data.model.ForeignDistrictSpot
+import com.example.data.model.ShopProduct
+import com.example.data.model.ShopkeeperSpec
 import com.example.data.model.clampAndResolveFerryWalk
 import com.example.data.model.clampAndResolveForeignWalk
+import com.example.data.model.discountedShopPrice
 import com.example.data.model.ferryDistrictBounds
 import com.example.data.model.ferrySpotsForRoute
 import com.example.data.model.findNearestFerrySpot
 import com.example.data.model.findNearestForeignSpot
 import com.example.data.model.foreignSpotsForRoute
+import com.example.data.model.groceryProductsForFerrySpot
+import com.example.data.model.modaBakkalProducts
+import com.example.data.model.modaShopkeeper
+import com.example.data.model.shopkeeperForShopId
+import com.example.data.model.shopkeeperLoyaltyTier
 import com.example.data.model.resolveFurnitureCollision
 import com.example.data.model.resolveWallCollision
 import com.example.data.model.wallEdgeWorldCenter
@@ -654,6 +664,21 @@ class GameViewModel(
 
     private val _showExpandedMiniMap = MutableStateFlow(false)
     val showExpandedMiniMap = _showExpandedMiniMap.asStateFlow()
+
+    private val _activeBakkalShop = MutableStateFlow<ActiveBakkalShop?>(null)
+    val activeBakkalShop = _activeBakkalShop.asStateFlow()
+
+    private val _selectedResident = MutableStateFlow<FerryResidentSnapshot?>(null)
+    val selectedResident = _selectedResident.asStateFlow()
+
+    private val _selectedShopkeeper = MutableStateFlow<ShopkeeperSpec?>(null)
+    val selectedShopkeeper = _selectedShopkeeper.asStateFlow()
+
+    private val _shopkeeperLoyalty = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val shopkeeperLoyalty = _shopkeeperLoyalty.asStateFlow()
+
+    private val _claimedShopkeeperTreats = MutableStateFlow<Set<String>>(emptySet())
+    val claimedShopkeeperTreats = _claimedShopkeeperTreats.asStateFlow()
 
     private data class TourWaypoint(
         val x: Float,
@@ -1292,7 +1317,11 @@ class GameViewModel(
                     RoutineActivity.STROLL
                 } else routine
                 val act = if (isMoving) {
-                    if (sim.routine == RoutineActivity.PLAY) RoutineActivity.PLAY else RoutineActivity.STROLL
+                    when {
+                        routine == RoutineActivity.SHOPPING -> RoutineActivity.SHOPPING
+                        sim.routine == RoutineActivity.PLAY -> RoutineActivity.PLAY
+                        else -> RoutineActivity.STROLL
+                    }
                 } else {
                     safeRoutine
                 }
@@ -1490,18 +1519,23 @@ class GameViewModel(
                 else -> Triple(1.2f, 2.2f, RoutineActivity.HOME_RELAX)
             }
         }
+        val bakkalDoorX = DistrictVenue.BAKKAL.x
+        val bakkalDoorZ = DistrictVenue.BAKKAL.z + DistrictVenue.BAKKAL.depth * 0.5f + 1.4f
         return when (idx % 5) {
             0 -> when { // Defne
                 hour in 8..13 -> Triple(-15.5f, -11.5f, RoutineActivity.COFFEE)
-                hour in 14..19 -> Triple(-16.0f, 9.5f, RoutineActivity.STROLL)
+                hour in 14..16 -> Triple(bakkalDoorX, bakkalDoorZ, RoutineActivity.SHOPPING)
+                hour in 17..19 -> Triple(-16.0f, 9.5f, RoutineActivity.STROLL)
                 else -> Triple(-15.5f, -8.0f, RoutineActivity.HOME_RELAX)
             }
             1 -> when { // Mert
                 hour in 9..17 -> Triple(16.2f, -11.2f, RoutineActivity.WORK)
+                hour in 18..20 -> Triple(bakkalDoorX, bakkalDoorZ, RoutineActivity.SHOPPING)
                 else -> Triple(15.5f, 8.2f, RoutineActivity.STROLL)
             }
             2 -> when { // Zeynep
-                hour in 10..18 -> Triple(-1.2f, 16.5f, RoutineActivity.STROLL)
+                hour in 10..12 -> Triple(bakkalDoorX, bakkalDoorZ, RoutineActivity.SHOPPING)
+                hour in 13..18 -> Triple(-1.2f, 16.5f, RoutineActivity.STROLL)
                 else -> Triple(-15.0f, -12.0f, RoutineActivity.COFFEE)
             }
             3 -> Triple(-14.5f + sin(_worldTime.value * 0.14f) * 3.5f, 11.2f, RoutineActivity.STROLL)
@@ -1671,7 +1705,21 @@ class GameViewModel(
         }
         when (result) {
             is RayPickResult.PickedSim -> {
+                _selectedResident.value = null
+                _selectedShopkeeper.value = null
                 _worldTapTarget.value = WorldTapTarget.NpcSim(result.sim)
+            }
+            is RayPickResult.PickedShopkeeper -> {
+                _worldTapTarget.value = null
+                _activeBakkalShop.value = null
+                _selectedResident.value = null
+                _selectedShopkeeper.value = result.shopkeeper
+            }
+            is RayPickResult.PickedResident -> {
+                _worldTapTarget.value = null
+                _activeBakkalShop.value = null
+                _selectedShopkeeper.value = null
+                _selectedResident.value = result.resident
             }
             is RayPickResult.PickedCat -> {
                 _worldTapTarget.value = WorldTapTarget.StreetCat(result.cat)
@@ -2762,6 +2810,7 @@ class GameViewModel(
             DistrictVenue.PHARMACY -> _activePanel.value = ActivePanel.PHARMACY
             DistrictVenue.CINEMA -> _activePanel.value = ActivePanel.CINEMA
             DistrictVenue.HAYDARPASA_STATION -> _activePanel.value = ActivePanel.TRAIN_TICKET
+            DistrictVenue.BAKKAL -> openModaBakkal()
             else -> Unit
         }
     }
@@ -4982,6 +5031,9 @@ class GameViewModel(
         _worldTapTarget.value = null
         _dockedFerryRoute.value = route
         _activeFerryVenueSpot.value = null
+        _activeBakkalShop.value = null
+        _selectedResident.value = null
+        _selectedShopkeeper.value = null
         _showExpandedMiniMap.value = false
         _activeVehicleSession.value = null
         _isSeated.value = false
@@ -4998,6 +5050,9 @@ class GameViewModel(
         val ferry = vehicles.firstOrNull { it.kind == VehicleKind.FERRY } ?: return
         _worldTapTarget.value = null
         _activeFerryVenueSpot.value = null
+        _activeBakkalShop.value = null
+        _selectedResident.value = null
+        _selectedShopkeeper.value = null
         _nearbyFerrySpot.value = null
         _showExpandedMiniMap.value = false
         _activePanel.value = ActivePanel.NONE
@@ -5148,6 +5203,220 @@ class GameViewModel(
         _activeFerryVenueSpot.value = null
     }
 
+    private fun bumpShopkeeperLoyalty(keeper: ShopkeeperSpec, delta: Int = 1) {
+        val oldPts = _shopkeeperLoyalty.value[keeper.id] ?: 0
+        val newPts = oldPts + delta
+        val oldTier = shopkeeperLoyaltyTier(oldPts)
+        val newTier = shopkeeperLoyaltyTier(newPts)
+        _shopkeeperLoyalty.value = _shopkeeperLoyalty.value + (keeper.id to newPts)
+        if (newTier != oldTier) {
+            showToast("${keeper.name} ile '${newTier.label}' oldun! (%${newTier.discountPct} indirim)", "#C99A4E")
+        }
+    }
+
+    fun openModaBakkal() {
+        _selectedResident.value = null
+        _selectedShopkeeper.value = null
+        _activeBakkalShop.value = ActiveBakkalShop(
+            shopId = "moda_bakkal",
+            title = DistrictVenue.BAKKAL.title,
+            subtitle = DistrictVenue.BAKKAL.subtitle,
+            districtLabel = DistrictVenue.BAKKAL.districtLabel,
+            products = modaBakkalProducts(),
+            shopkeeper = modaShopkeeper()
+        )
+    }
+
+    fun openFerryBakkal(spot: FerryDistrictSpot) {
+        _selectedResident.value = null
+        _selectedShopkeeper.value = null
+        _activeBakkalShop.value = ActiveBakkalShop(
+            shopId = spot.id,
+            title = spot.title,
+            subtitle = spot.subtitle,
+            districtLabel = spot.route.districtTitle,
+            products = groceryProductsForFerrySpot(spot),
+            shopkeeper = shopkeeperForShopId(spot.id)
+        )
+    }
+
+    fun closeBakkalShop() {
+        _activeBakkalShop.value = null
+    }
+
+    fun closeShopkeeperCard() {
+        _selectedShopkeeper.value = null
+    }
+
+    fun openShopFromShopkeeper(keeper: ShopkeeperSpec) {
+        _selectedShopkeeper.value = null
+        val route = keeper.ferryRoute
+        if (route == null) {
+            openModaBakkal()
+        } else {
+            val spot = ferrySpotsForRoute(route).firstOrNull { it.id == keeper.shopId }
+            if (spot != null) {
+                openFerryBakkal(spot)
+            }
+        }
+    }
+
+    fun chatWithShopkeeper(keeper: ShopkeeperSpec) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        _selectedShopkeeper.value = null
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "socialNeed" to (profile.socialNeed + 16).coerceAtMost(100),
+                    "inspiration" to (profile.inspiration + 14).coerceAtMost(100)
+                )
+            )
+        }
+        bumpShopkeeperLoyalty(keeper, 1)
+        showToast("${keeper.name}: “${keeper.gossipTip}” (+14 İlham)", "#2E8B57")
+    }
+
+    fun claimShopkeeperTreat(keeper: ShopkeeperSpec) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val pts = _shopkeeperLoyalty.value[keeper.id] ?: 0
+        if (pts < 2 || keeper.id in _claimedShopkeeperTreats.value) return
+        _claimedShopkeeperTreats.value = _claimedShopkeeperTreats.value + keeper.id
+        _selectedShopkeeper.value = null
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "hunger" to (profile.hunger + keeper.specialTreatHunger).coerceAtMost(100),
+                    "energy" to (profile.energy + keeper.specialTreatEnergy).coerceAtMost(100),
+                    "inspiration" to (profile.inspiration + keeper.specialTreatInspiration).coerceAtMost(100)
+                )
+            )
+        }
+        showToast("${keeper.name} ikram etti: ${keeper.specialTreatName}! (Ücretsiz)", "#C99A4E")
+    }
+
+    fun buyShopProduct(product: ShopProduct, consumeNow: Boolean) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val keeper = _activeBakkalShop.value?.shopkeeper
+        val discountPct = keeper?.let { shopkeeperLoyaltyTier(_shopkeeperLoyalty.value[it.id] ?: 0).discountPct } ?: 0
+        val finalPrice = discountedShopPrice(product.price, discountPct)
+        if (profile.money < finalPrice) {
+            showToast("Yeterli bakiye yok ($finalPrice ₺ gerekli).", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            if (consumeNow) {
+                repository.updateProfileFields(
+                    currentUserId,
+                    mapOf(
+                        "money" to (profile.money - finalPrice).coerceAtLeast(0L),
+                        "hunger" to (profile.hunger + product.hungerGain).coerceAtMost(100),
+                        "energy" to (profile.energy + product.energyGain).coerceAtMost(100),
+                        "funNeed" to (profile.funNeed + product.funGain).coerceAtMost(100),
+                        "inspiration" to (profile.inspiration + product.inspirationGain).coerceAtMost(100)
+                    )
+                )
+                val effects = buildList {
+                    if (product.hungerGain > 0) add("+${product.hungerGain} Açlık")
+                    if (product.energyGain > 0) add("+${product.energyGain} Enerji")
+                    if (product.inspirationGain > 0) add("+${product.inspirationGain} İlham")
+                    if (product.funGain > 0) add("+${product.funGain} Eğlence")
+                }.joinToString(", ")
+                val discNote = if (discountPct > 0) " · %$discountPct müdavim indirimi" else ""
+                showToast("${product.title} alındı ($finalPrice ₺$discNote)! ($effects)", "#2E8B57")
+            } else {
+                repository.updateProfileFields(
+                    currentUserId,
+                    mapOf("money" to (profile.money - finalPrice).coerceAtLeast(0L))
+                )
+                repository.addInventoryItem(
+                    userId = currentUserId,
+                    category = product.category,
+                    refKey = "${product.id}_${System.currentTimeMillis()}",
+                    title = product.title,
+                    value = finalPrice
+                )
+                showToast("${product.title} çantana eklendi! ($finalPrice ₺)", "#2E8B57")
+            }
+        }
+        keeper?.let { bumpShopkeeperLoyalty(it, 1) }
+    }
+
+    fun buyShopProductOnVeresiye(product: ShopProduct) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val keeper = _activeBakkalShop.value?.shopkeeper ?: return
+        val pts = _shopkeeperLoyalty.value[keeper.id] ?: 0
+        if (pts < 3) return
+        val discountPct = shopkeeperLoyaltyTier(pts).discountPct
+        val finalPrice = discountedShopPrice(product.price, discountPct)
+        if (finalPrice > 80L) return
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "hunger" to (profile.hunger + product.hungerGain).coerceAtMost(100),
+                    "energy" to (profile.energy + product.energyGain).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + product.funGain).coerceAtMost(100),
+                    "inspiration" to (profile.inspiration + product.inspirationGain).coerceAtMost(100)
+                )
+            )
+        }
+        showToast("${keeper.name}: “${product.title} deftere yazıldı evladım, sonra ödersin!”", "#D4882A")
+    }
+
+    fun closeResidentCard() {
+        _selectedResident.value = null
+    }
+
+    fun greetResident(resident: FerryResidentSnapshot) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        _selectedResident.value = null
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "socialNeed" to (profile.socialNeed + 16).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + 8).coerceAtMost(100)
+                )
+            )
+        }
+        showToast("${resident.name} gülümseyip selam verdi! (+16 Sosyal)", "#2E8B57")
+    }
+
+    fun askResidentTip(resident: FerryResidentSnapshot) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        _selectedResident.value = null
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "inspiration" to (profile.inspiration + 14).coerceAtMost(100),
+                    "socialNeed" to (profile.socialNeed + 8).coerceAtMost(100)
+                )
+            )
+        }
+        showToast("${resident.name}: “${resident.tipText}” (+14 İlham)", "#C99A4E")
+    }
+
+    fun visitResidentShop(shopId: String) {
+        _selectedResident.value = null
+        val ferryRoute = _dockedFerryRoute.value
+        if (ferryRoute != null) {
+            ferrySpotsForRoute(ferryRoute).firstOrNull { it.id == shopId }?.let {
+                walkToFerrySpot(it)
+                return
+            }
+        }
+        val foreignRoute = _dockedForeignRoute.value
+        if (foreignRoute != null) {
+            foreignSpotsForRoute(foreignRoute).firstOrNull { it.id == shopId }?.let {
+                walkToForeignSpot(it)
+                return
+            }
+        }
+    }
+
     fun performFerrySpotAction(spot: FerryDistrictSpot, secondary: Boolean = false) {
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
         val cost = if (secondary) spot.secondaryCost else spot.primaryCost
@@ -5158,6 +5427,9 @@ class GameViewModel(
         _activeFerryVenueSpot.value = null
 
         when (spot.category) {
+            FerrySpotCategory.GROCERY -> {
+                openFerryBakkal(spot)
+            }
             FerrySpotCategory.BOOKSTORE -> {
                 openPanel(ActivePanel.SHOWCASE)
             }
@@ -5370,6 +5642,15 @@ class GameViewModel(
         _activeForeignVenueSpot.value = null
 
         when (spot.category) {
+            FerrySpotCategory.GROCERY -> {
+                _activeBakkalShop.value = ActiveBakkalShop(
+                    shopId = spot.id,
+                    title = spot.title,
+                    subtitle = spot.subtitle,
+                    districtLabel = "${spot.route.cityTitle} · ${spot.route.countryLabel}",
+                    products = modaBakkalProducts()
+                )
+            }
             FerrySpotCategory.BOOKSTORE -> {
                 openPanel(ActivePanel.SHOWCASE)
             }
@@ -5864,6 +6145,9 @@ class GameViewModel(
         _activePanel.value = ActivePanel.NONE
         _foreignStopPrompt.value = null
         _activeForeignVenueSpot.value = null
+        _activeBakkalShop.value = null
+        _selectedResident.value = null
+        _selectedShopkeeper.value = null
         _nearbyForeignSpot.value = null
         pendingForeignVenueSpot = null
         _dockedForeignRoute.value = null

@@ -6,6 +6,7 @@ import android.opengl.Matrix
 import com.example.data.model.CameraMode
 import com.example.data.model.DistrictVenue
 import com.example.data.model.FerryDistrictSpot
+import com.example.data.model.FerryResidentSnapshot
 import com.example.data.model.FerryRoute
 import com.example.data.model.FerrySeatArea
 import com.example.data.model.ForeignDistrictSpot
@@ -13,6 +14,9 @@ import com.example.data.model.ferryDistrictResidentsAt
 import com.example.data.model.ferrySpotsForRoute
 import com.example.data.model.foreignDistrictResidentsAt
 import com.example.data.model.foreignSpotsForRoute
+import com.example.data.model.ShopkeeperSpec
+import com.example.data.model.modaShopkeeper
+import com.example.data.model.shopkeepersForFerryRoute
 import com.example.data.model.HOME_GRID_COLS
 import com.example.data.model.HOME_GRID_ROWS
 import com.example.data.model.HOME_LOT_CENTER_X
@@ -111,6 +115,8 @@ sealed interface RayPickResult {
     data class PickedFerrySpot(val spot: ForeignPlazaSpot) : RayPickResult
     data class PickedFerryVenueSpot(val spot: FerryDistrictSpot) : RayPickResult
     data class PickedForeignVenueSpot(val spot: ForeignDistrictSpot) : RayPickResult
+    data class PickedResident(val resident: FerryResidentSnapshot) : RayPickResult
+    data class PickedShopkeeper(val shopkeeper: ShopkeeperSpec) : RayPickResult
     data object PickedPool : RayPickResult
     data class PickedGround(val x: Float, val z: Float) : RayPickResult
 }
@@ -303,7 +309,9 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 genderFrame = npcGenderFrame,
                 facialHair = npcFacialHair
             )
-            val moving = npc.routine == RoutineActivity.STROLL || npc.routine == RoutineActivity.PLAY
+            val moving = npc.routine == RoutineActivity.STROLL ||
+                npc.routine == RoutineActivity.PLAY ||
+                npc.routine == RoutineActivity.SHOPPING
             val sleeping = npc.routine == RoutineActivity.SLEEP
             val seated = npc.routine == RoutineActivity.COFFEE || npc.routine == RoutineActivity.WORK
             val npcMood = when {
@@ -327,7 +335,9 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 isTalking = false,
                 timeSec = snap.timeSec,
                 plumbobColorHex = null,
-                mood = npcMood
+                mood = npcMood,
+                carryingShoppingBag = npc.routine == RoutineActivity.SHOPPING,
+                shoppingBagHex = "#2E8B57"
             )
         }
 
@@ -390,7 +400,9 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                     isTalking = false,
                     timeSec = snap.timeSec,
                     plumbobColorHex = null,
-                    mood = SimMood.HAPPY
+                    mood = SimMood.HAPPY,
+                    carryingShoppingBag = res.carryingBag,
+                    shoppingBagHex = res.bagColorHex
                 )
             }
         }
@@ -428,9 +440,60 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                     isTalking = false,
                     timeSec = snap.timeSec,
                     plumbobColorHex = null,
-                    mood = SimMood.HAPPY
+                    mood = SimMood.HAPPY,
+                    carryingShoppingBag = res.carryingBag,
+                    shoppingBagHex = res.bagColorHex
                 )
             }
+        }
+
+        // 4e. Named Bakkal Amca & Esnaf shopkeepers standing beside produce crates with bib aprons
+        val visibleShopkeepers = when {
+            snap.dockedForeignRoute != null -> emptyList()
+            snap.dockedFerryRoute != null -> shopkeepersForFerryRoute(snap.dockedFerryRoute)
+            else -> listOf(modaShopkeeper())
+        }
+        val currentResidents = snap.dockedFerryRoute?.let { ferryDistrictResidentsAt(it, snap.timeSec) } ?: emptyList()
+        for (keeper in visibleShopkeepers) {
+            val playerNear = hypot(snap.playerX - keeper.x, snap.playerZ - keeper.z) < 4.2f
+            val npcNear = snap.simNpcs.any { hypot(it.posX - keeper.x, it.posZ - keeper.z) < 3.6f }
+            val residentNear = currentResidents.any {
+                it.currentShopId == keeper.shopId && hypot(it.x - keeper.x, it.z - keeper.z) < 3.6f
+            }
+            val isGreeting = playerNear || npcNear || residentNear
+            val keeperAppear = SimAppearanceParams(
+                skinTone = keeper.skinTone,
+                hairStyle = keeper.hairStyle,
+                hairColor = keeper.hairColor,
+                eyeColor = "#3B2D22",
+                outfitStyle = keeper.outfitStyle,
+                outfitColor = keeper.outfitColor,
+                glassesOn = keeper.id == "keeper_moda" || keeper.id == "keeper_eminonu",
+                bodyHeight = 0.99f,
+                bodyBuild = 1.06f,
+                shoulderWidth = 1.02f,
+                faceRoundness = 1.05f,
+                genderFrame = keeper.genderFrame,
+                facialHair = keeper.facialHair
+            )
+            simRenderer.drawSim(
+                vpMatrix = vpMatrix,
+                x = keeper.x,
+                y = if (snap.dockedFerryRoute != null) 0.08f else 0.05f,
+                z = keeper.z,
+                facingRad = keeper.facing,
+                appearance = keeperAppear,
+                walkPhase = snap.timeSec * 1.4f,
+                isMoving = false,
+                isRunning = false,
+                isSeated = false,
+                isSleeping = false,
+                isTalking = isGreeting,
+                timeSec = snap.timeSec,
+                plumbobColorHex = if (playerNear) "#D4882A" else null,
+                mood = SimMood.HAPPY,
+                apronColorHex = keeper.apronColorHex
+            )
         }
 
         // 5. Active Player Sim with anatomical customization + floating Plumbob
@@ -508,6 +571,48 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             }
         }
         if (bestNpc != null) return RayPickResult.PickedSim(bestNpc)
+
+        // Named Bakkal Amca & Esnaf shopkeepers
+        val shopkeepersForPick = when {
+            snap.dockedForeignRoute != null -> emptyList()
+            snap.dockedFerryRoute != null -> shopkeepersForFerryRoute(snap.dockedFerryRoute)
+            else -> listOf(modaShopkeeper())
+        }
+        var bestKeeperT = Float.MAX_VALUE
+        var bestKeeper: ShopkeeperSpec? = null
+        for (keeper in shopkeepersForPick) {
+            val t = GlMath.rayIntersectBox(
+                ray,
+                keeper.x - 0.65f, 0f, keeper.z - 0.65f,
+                keeper.x + 0.65f, 2.1f, keeper.z + 0.65f
+            )
+            if (t != null && t < bestKeeperT) {
+                bestKeeperT = t
+                bestKeeper = keeper
+            }
+        }
+        if (bestKeeper != null) return RayPickResult.PickedShopkeeper(bestKeeper)
+
+        // Docked ferry / foreign district strolling & shopping locals
+        val residentsForPick = when {
+            snap.dockedForeignRoute != null -> foreignDistrictResidentsAt(snap.dockedForeignRoute, snap.timeSec)
+            snap.dockedFerryRoute != null -> ferryDistrictResidentsAt(snap.dockedFerryRoute, snap.timeSec)
+            else -> emptyList()
+        }
+        var bestResT = Float.MAX_VALUE
+        var bestResident: FerryResidentSnapshot? = null
+        for (res in residentsForPick) {
+            val t = GlMath.rayIntersectBox(
+                ray,
+                res.x - 0.60f, 0f, res.z - 0.60f,
+                res.x + 0.60f, 2.0f, res.z + 0.60f
+            )
+            if (t != null && t < bestResT) {
+                bestResT = t
+                bestResident = res
+            }
+        }
+        if (bestResident != null) return RayPickResult.PickedResident(bestResident)
 
         // Street cats
         for (cat in snap.cats) {

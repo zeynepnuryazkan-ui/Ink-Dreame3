@@ -443,4 +443,125 @@ class GameSystemsTest {
         )
         assertEquals(71.2f, kamondoZ, 0.05f)
     }
+
+    @Test
+    fun `all ferry districts have reachable bakkal shops with products and npc shopping timeline`() {
+        // Moda neighborhood bakkal sits clear of the home footprint and north of the sea
+        val modaBakkal = com.example.data.model.DistrictVenue.BAKKAL
+        assertTrue(modaBakkal.z + modaBakkal.depth * 0.5f < 21.5f)
+        assertEquals(6, com.example.data.model.modaBakkalProducts().size)
+
+        // All 5 ferry routes include a reachable GROCERY bakkal inside bounds with a unique specialty item
+        val specialtyIds = mutableSetOf<String>()
+        for (route in com.example.data.model.FerryRoute.entries) {
+            val spots = com.example.data.model.ferrySpotsForRoute(route)
+            val bounds = com.example.data.model.ferryDistrictBounds(route)
+            val bakkal = spots.firstOrNull { it.category == com.example.data.model.FerrySpotCategory.GROCERY }
+            assertTrue("Expected a bakkal shop in ${route.name}", bakkal != null)
+            bakkal!!
+            assertTrue(
+                "Bakkal ${bakkal.id} outside ${route.name} bounds",
+                bakkal.x in bounds.minX..bounds.maxX && bakkal.z in bounds.minZ..bounds.maxZ
+            )
+            assertTrue(
+                "Bakkal door (${bakkal.doorX}, ${bakkal.doorZ}) outside ${route.name} bounds",
+                bakkal.doorX in bounds.minX..bounds.maxX && bakkal.doorZ in bounds.minZ..bounds.maxZ
+            )
+            val solid = spots.filter { !it.isWalkable }
+            solid.forEach { s ->
+                val doorInside = bakkal.doorX in (s.x - s.width * 0.5f)..(s.x + s.width * 0.5f) &&
+                    bakkal.doorZ in (s.z - s.depth * 0.5f)..(s.z + s.depth * 0.5f)
+                assertFalse("Bakkal door ${bakkal.id} clips into ${s.id}", doorInside)
+            }
+            val products = com.example.data.model.groceryProductsForFerrySpot(bakkal)
+            assertEquals(6, products.size)
+            assertTrue("Expected unique regional specialty for ${route.name}", specialtyIds.add(products.first().id))
+        }
+
+        // evaluateResidentTimeline transitions through BROWSING -> SHOPPING (with bag) -> CARRYING_BAG
+        val waypoints = listOf(0f to 0f, 10f to 0f)
+        val stop = com.example.data.model.ResidentShopStop(
+            waypointIndex = 0,
+            shopId = "test_bakkal",
+            shopTitle = "Test Bakkal",
+            faceX = 0f,
+            faceZ = 4f,
+            pauseSec = 4.0f,
+            boughtText = "taze ekmek aldı",
+            tipText = "Sabah erken gel!",
+            bagColorHex = "#2E8B57"
+        )
+        val browsing = com.example.data.model.evaluateResidentTimeline(
+            id = "t1", name = "Test", waypoints = waypoints, shopStops = listOf(stop),
+            speed = 2f, phaseOffset = 0f, timeSec = 0.5f,
+            skinTone = "#E0B695", hairStyle = "SHORT", hairColor = "#2B1E16",
+            outfitStyle = "JACKET", outfitColor = "#2E8B57"
+        )
+        assertEquals(com.example.data.model.NpcShopState.BROWSING, browsing.shopState)
+        assertFalse(browsing.carryingBag)
+
+        val shopping = com.example.data.model.evaluateResidentTimeline(
+            id = "t1", name = "Test", waypoints = waypoints, shopStops = listOf(stop),
+            speed = 2f, phaseOffset = 0f, timeSec = 2.5f,
+            skinTone = "#E0B695", hairStyle = "SHORT", hairColor = "#2B1E16",
+            outfitStyle = "JACKET", outfitColor = "#2E8B57"
+        )
+        assertEquals(com.example.data.model.NpcShopState.SHOPPING, shopping.shopState)
+        assertTrue(shopping.carryingBag)
+        assertEquals("test_bakkal", shopping.currentShopId)
+
+        val carrying = com.example.data.model.evaluateResidentTimeline(
+            id = "t1", name = "Test", waypoints = waypoints, shopStops = listOf(stop),
+            speed = 2f, phaseOffset = 0f, timeSec = 5.5f,
+            skinTone = "#E0B695", hairStyle = "SHORT", hairColor = "#2B1E16",
+            outfitStyle = "JACKET", outfitColor = "#2E8B57"
+        )
+        assertEquals(com.example.data.model.NpcShopState.CARRYING_BAG, carrying.shopState)
+        assertTrue(carrying.carryingBag)
+        assertTrue(carrying.isMoving)
+    }
+
+    @Test
+    fun `all six bakkal amca shopkeepers stand clear of walls inside bounds with loyalty discounts`() {
+        val all = com.example.data.model.ALL_SHOPKEEPERS
+        assertEquals(6, all.size)
+        assertEquals(6, all.map { it.id }.toSet().size)
+        assertEquals(6, all.map { it.shopId }.toSet().size)
+
+        // Moda's Rıza Amca stands north of the sea and south of Moda Bakkalı wall
+        val moda = com.example.data.model.modaShopkeeper()
+        val modaVenue = com.example.data.model.DistrictVenue.BAKKAL
+        assertTrue(moda.z > modaVenue.z + modaVenue.depth * 0.5f)
+        assertTrue(moda.z < 21.5f)
+
+        // Each ferry district's shopkeeper is inside bounds and clear of every solid building
+        for (route in com.example.data.model.FerryRoute.entries) {
+            val keepers = com.example.data.model.shopkeepersForFerryRoute(route)
+            assertEquals("Expected 1 shopkeeper in ${route.name}", 1, keepers.size)
+            val keeper = keepers.first()
+            val bounds = com.example.data.model.ferryDistrictBounds(route)
+            assertTrue(
+                "${keeper.name} outside ${route.name} bounds",
+                keeper.x in bounds.minX..bounds.maxX && keeper.z in bounds.minZ..bounds.maxZ
+            )
+            val solid = com.example.data.model.ferrySpotsForRoute(route).filter { !it.isWalkable }
+            solid.forEach { s ->
+                val inside = keeper.x in (s.x - s.width * 0.5f)..(s.x + s.width * 0.5f) &&
+                    keeper.z in (s.z - s.depth * 0.5f)..(s.z + s.depth * 0.5f)
+                assertFalse("${keeper.name} clips into ${s.id}", inside)
+            }
+            assertEquals(keeper.id, com.example.data.model.shopkeeperForShopId(keeper.shopId)?.id)
+        }
+
+        // Loyalty tier progression and discounts
+        assertEquals(com.example.data.model.LoyaltyTier.NEW, com.example.data.model.shopkeeperLoyaltyTier(0))
+        assertEquals(com.example.data.model.LoyaltyTier.FAMILIAR, com.example.data.model.shopkeeperLoyaltyTier(2))
+        assertEquals(com.example.data.model.LoyaltyTier.REGULAR, com.example.data.model.shopkeeperLoyaltyTier(4))
+        assertEquals(com.example.data.model.LoyaltyTier.FAMILY, com.example.data.model.shopkeeperLoyaltyTier(7))
+
+        assertEquals(100L, com.example.data.model.discountedShopPrice(100L, 0))
+        assertEquals(90L, com.example.data.model.discountedShopPrice(100L, 10))
+        assertEquals(85L, com.example.data.model.discountedShopPrice(100L, 15))
+        assertEquals(80L, com.example.data.model.discountedShopPrice(100L, 20))
+    }
 }

@@ -530,6 +530,7 @@ enum class DistrictVenue(
     BOOKSTORE("Sahaflar & Kütüphane", "Nadir kitaplar & +%25 yazı bonusu", -28.2f, -16.8f, 7.8f, 6.2f, 5.4f, "#3A5A6B", "#ECE5D5", "Cağaloğlu"),
     OFFICE("Kariyer Merkezi", "İşe git, toplantı & terfi", 18.2f, -17.0f, 7.8f, 6.4f, 9.2f, "#2F4E68", "#E3E7EC", "Merkez Bulvar"),
     MARKET("Tasarım & Kuyumcu", "Yüzük, hediye & taze gıda", 18.2f, 16.6f, 7.2f, 5.4f, 5.2f, "#C99A4E", "#F5EFE2", "Bahariye"),
+    BAKKAL("Moda Bakkalı", "Ekmek, çay, süt, meyve & günlük ihtiyaç", 9.8f, 16.6f, 5.4f, 4.6f, 3.8f, "#2E8B57", "#FAF3E3", "Kadıköy–Moda"),
     PIER("Marmara İskelesi", "Vapur, gün batımı & evlilik teklifi", 0.0f, 25.8f, 6.6f, 9.2f, 0.8f, "#8A6240", "#A67C52", "Marmara Kıyısı"),
     PUB_MODA_CIZGI("Moda Çizgi Yayınları", "Yayınevi · Modern Şehir Edebiyatı", 28.5f, 16.7f, 7.4f, 5.6f, 6.0f, "#A84A35", "#F4ECE0", "Kadıköy–Moda", true, "Moda Çizgi Yayınları"),
     PUB_ANADOLU("Anadolu Kültür", "Yayınevi · Şiir, Deneme & Felsefe", -38.8f, -17.0f, 7.8f, 6.4f, 6.8f, "#4F6F61", "#EDE6D8", "Cağaloğlu / Babıâli", true, "Anadolu Kültür"),
@@ -598,6 +599,7 @@ enum class RoutineActivity(val label: String) {
     WORK("İşte Çalışıyor"),
     HOME_RELAX("Evde Vakit Geçiriyor"),
     PLAY("Oyun Oynuyor"),
+    SHOPPING("Alışveriş Yapıyor"),
     SLEEP("Uyuyor")
 }
 

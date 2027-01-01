@@ -2,6 +2,7 @@ package com.example.ui.gl
 
 import android.opengl.GLES20
 import com.example.data.model.DistrictVenue
+import com.example.data.model.FERRY_DISTRICT_SPOTS
 import com.example.data.model.FerryDistrictSpot
 import com.example.data.model.FerryRoute
 import com.example.data.model.FerrySeatArea
@@ -453,8 +454,8 @@ class FurnitureAndCity3DRenderer(
         // 2. Karaköy & Galata (-28..-0.2, 58.5..83.8) — Expanded 2-street walkable district!
         drawExpandedKarakoyDistrict(vpMatrix, timeSec, warmLamp, stoneCol, stoneDark, pubSignCol)
 
-        // 3. Beşiktaş Pier (18, 59.5) — Walkable Dolmabahçe Plaza, Clock Tower & Marmara Prestige
-        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(18f, 0.02f, 65.5f, sx = 18f, sy = 0.32f, sz = 13f), sidewalkCol, specular = 0.08f)
+        // 3. Beşiktaş Pier (18, 59.5) — Walkable Dolmabahçe Plaza, Clock Tower, Marmara Prestige & Bakkal
+        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(21f, 0.02f, 65.5f, sx = 24f, sy = 0.32f, sz = 13f), sidewalkCol, specular = 0.08f)
         shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(18f, 0.25f, 59.5f, sx = 7.4f, sy = 0.4f, sz = 6.2f), woodDark, specular = 0.1f)
         // Çınaraltı Sahil Kafesi (12.8, 66.0)
         shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(12.8f, 1.8f, 66.2f, sx = 4.6f, sy = 3.4f, sz = 4.2f), floatArrayOf(0.94f, 0.90f, 0.82f, 1f), specular = 0.14f)
@@ -466,8 +467,8 @@ class FurnitureAndCity3DRenderer(
         shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(23.4f, 2.4f, 66.2f, sx = 5.0f, sy = 4.6f, sz = 4.4f), floatArrayOf(0.76f, 0.82f, 0.86f, 1f), specular = 0.18f)
         shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(23.4f, 4.9f, 66.2f, sx = 5.4f, sy = 0.5f, sz = 4.8f), pubSignCol, specular = 0.28f)
 
-        // 4. Üsküdar & Salacak Pier (4, 58.5) — Walkable Salacak Promenade, Kız Kulesi Jetty & Dergâh Yayınları
-        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(4f, 0.02f, 65.5f, sx = 18f, sy = 0.32f, sz = 13f), sidewalkCol, specular = 0.08f)
+        // 4. Üsküdar & Salacak Pier (4, 58.5) — Walkable Salacak Promenade, Kız Kulesi Jetty, Dergâh & Bakkal
+        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(1.6f, 0.02f, 65.5f, sx = 22.8f, sy = 0.32f, sz = 13f), sidewalkCol, specular = 0.08f)
         shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(4f, 0.25f, 58.5f, sx = 6.8f, sy = 0.4f, sz = 5.8f), woodDark, specular = 0.1f)
         // Walkable wooden Kız Kulesi Viewing Jetty extending from Salacak shore toward Kız Kulesi islet!
         shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(5.6f, 0.20f, 53.5f, sx = 3.2f, sy = 0.32f, sz = 9.2f), woodLight, specular = 0.14f)
@@ -490,8 +491,8 @@ class FurnitureAndCity3DRenderer(
         val kizKulesiPulse = 0.55f + abs(sin(timeSec * 2.2f)) * 0.45f
         shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(6f, 2.98f, 46.5f, sx = 0.44f, sy = 0.44f, sz = 0.44f), warmLamp, specular = 0.8f, emission = kizKulesiPulse)
 
-        // 6. Eminönü & Sirkeci Pier (-32, 59.5) — Walkable Tarihi Yarımada & Babıâli Square
-        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-32f, 0.02f, 65.5f, sx = 20f, sy = 0.32f, sz = 14f), sidewalkCol, specular = 0.08f)
+        // 6. Eminönü & Sirkeci Pier (-32, 59.5) — Walkable Tarihi Yarımada, Babıâli & Çarşı Bakkalı
+        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-34.8f, 0.02f, 65.5f, sx = 25.6f, sy = 0.32f, sz = 14f), sidewalkCol, specular = 0.08f)
         shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-32f, 0.25f, 59.5f, sx = 7.6f, sy = 0.4f, sz = 6.2f), woodDark, specular = 0.1f)
         // Mısır Çarşısı Café & Spice Arcade (-38.2, 64.5)
         shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-38.2f, 1.9f, 65.5f, sx = 5.2f, sy = 3.6f, sz = 4.4f), ottomanBrick, specular = 0.15f)
@@ -509,9 +510,9 @@ class FurnitureAndCity3DRenderer(
             shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(mx, 9.4f, 72.5f, sx = 0.44f, sy = 1.4f, sz = 0.44f), mosqueDomeCol, specular = 0.35f)
         }
 
-        // 7. Prens Adaları (Büyükada & Heybeliada) (38, 44.5) — Walkable Island Promenade, Mansion & Ada Esintisi
-        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(38f, 0.08f, 49.0f, sx = 19.0f, sy = 0.40f, sz = 14.0f), sandCol, specular = 0.05f)
-        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(38f, 0.14f, 48.0f, sx = 14.0f, sy = 0.32f, sz = 9.0f), sidewalkCol, specular = 0.06f)
+        // 7. Prens Adaları (Büyükada & Heybeliada) (38, 44.5) — Walkable Island Promenade, Mansion, Ada Esintisi & Bakkal
+        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(40.2f, 0.08f, 49.0f, sx = 23.4f, sy = 0.40f, sz = 14.0f), sandCol, specular = 0.05f)
+        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(40.2f, 0.14f, 48.0f, sx = 18.8f, sy = 0.32f, sz = 9.0f), sidewalkCol, specular = 0.06f)
         shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(40f, 1.8f, 54.0f, sx = 13.0f, sy = 3.8f, sz = 7.5f), pineGreen, specular = 0.02f)
         // Ada Sahil Kafesi (32.8, 48.2)
         shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(32.8f, 1.6f, 49.0f, sx = 4.2f, sy = 2.8f, sz = 3.8f), whiteMat, specular = 0.2f)
@@ -526,6 +527,13 @@ class FurnitureAndCity3DRenderer(
         shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(38f, 0.25f, 43.5f, sx = 5.4f, sy = 0.4f, sz = 4.6f), woodLight, specular = 0.12f)
         shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(38f, 1.6f, 46.2f, sx = 3.8f, sy = 2.4f, sz = 2.2f), floatArrayOf(0.96f, 0.92f, 0.84f, 1f), specular = 0.2f)
         shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(38f, 3.0f, 46.2f, sx = 3.4f, sy = 1.1f, sz = 2.0f), floatArrayOf(0.28f, 0.55f, 0.65f, 1f), specular = 0.35f)
+
+        // Render every opposite-shore GROCERY (Bakkal) shop from FERRY_DISTRICT_SPOTS
+        for (spot in FERRY_DISTRICT_SPOTS) {
+            if (spot.route != FerryRoute.KARAKOY && spot.category == FerrySpotCategory.GROCERY) {
+                drawKarakoyVenue3D(vpMatrix, spot, stoneCol, stoneDark, pubSignCol, floatArrayOf(0.64f, 0.82f, 0.90f, 0.85f), warmLamp, timeSec)
+            }
+        }
 
         // 8. Coastal white breakwater lighthouse (shifted seaward so Karaköy promenade is unobstructed)
         shader.drawMesh(
@@ -581,9 +589,9 @@ class FurnitureAndCity3DRenderer(
             shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(lx, 2.88f, lz, sx = 0.28f, sy = 0.28f, sz = 0.28f), warmLamp, specular = 0.7f, emission = glow)
         }
 
-        // Plane trees on plaza edges (kept clear of door lanes!)
-        drawTree(vpMatrix, -25.8f, 65.8f, isPalm = false, sway = sin(timeSec * 1.1f) * 1.8f)
-        drawTree(vpMatrix, -2.4f, 65.8f, isPalm = true, sway = sin(timeSec * 1.2f + 1.4f) * 2.0f)
+        // Plane trees on plaza edges (kept clear of door lanes and corner bakkal!)
+        drawTree(vpMatrix, -25.8f, 70.0f, isPalm = false, sway = sin(timeSec * 1.1f) * 1.8f)
+        drawTree(vpMatrix, -2.4f, 70.0f, isPalm = true, sway = sin(timeSec * 1.2f + 1.4f) * 2.0f)
         drawTree(vpMatrix, -16.8f, 80.5f, isPalm = false, sway = sin(timeSec * 1.0f + 2.2f) * 1.6f)
         drawTree(vpMatrix, -11.2f, 80.5f, isPalm = false, sway = sin(timeSec * 1.0f + 3.0f) * 1.6f)
 
@@ -681,7 +689,7 @@ class FurnitureAndCity3DRenderer(
                     shader.buildModelMatrix(spot.x, spot.height - 0.42f, frontZ - 0.08f, sx = spot.width * 0.78f, sy = 0.36f, sz = 0.18f),
                     goldMat, specular = 0.78f, emission = 0.25f
                 )
-                // Outdoor sidewalk table for cafe/bakery
+                // Outdoor sidewalk table for cafe/bakery, or produce crates for bakkal/grocery
                 if (spot.category == FerrySpotCategory.CAFE || spot.category == FerrySpotCategory.BAKERY) {
                     shader.drawMesh(
                         meshes.cylinder, vpMatrix,
@@ -693,6 +701,30 @@ class FurnitureAndCity3DRenderer(
                         shader.buildModelMatrix(spot.x - 1.25f, 0.46f, frontZ - 1.15f, sx = 0.62f, sy = 0.72f, sz = 0.62f),
                         whiteMat, specular = 0.2f
                     )
+                } else if (spot.category == FerrySpotCategory.GROCERY) {
+                    val produceColors = listOf(
+                        floatArrayOf(0.88f, 0.42f, 0.14f, 1f),
+                        floatArrayOf(0.24f, 0.62f, 0.26f, 1f),
+                        floatArrayOf(0.86f, 0.22f, 0.20f, 1f)
+                    )
+                    for (ci in -1..1) {
+                        val cx = spot.x + ci * 1.05f
+                        shader.drawMesh(
+                            meshes.cube, vpMatrix,
+                            shader.buildModelMatrix(cx, 0.28f, frontZ - 0.65f, sx = 0.82f, sy = 0.42f, sz = 0.56f),
+                            woodLight, specular = 0.10f
+                        )
+                        shader.drawMesh(
+                            meshes.sphere, vpMatrix,
+                            shader.buildModelMatrix(cx - 0.16f, 0.52f, frontZ - 0.65f, sx = 0.24f, sy = 0.18f, sz = 0.24f),
+                            produceColors[ci + 1], specular = 0.12f
+                        )
+                        shader.drawMesh(
+                            meshes.sphere, vpMatrix,
+                            shader.buildModelMatrix(cx + 0.16f, 0.52f, frontZ - 0.65f, sx = 0.24f, sy = 0.18f, sz = 0.24f),
+                            produceColors[(ci + 2) % 3], specular = 0.12f
+                        )
+                    }
                 }
             }
         }
@@ -961,6 +993,22 @@ class FurnitureAndCity3DRenderer(
             DistrictVenue.WORKPLACE -> {
                 // Corporate rooftop glass tower spire
                 shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(venue.x, venue.height + 1.1f, venue.z, sx = venue.width * 0.55f, sy = 1.4f, sz = venue.depth * 0.55f), floatArrayOf(0.24f, 0.48f, 0.72f, 1f), specular = 0.75f, emission = 0.16f)
+            }
+            DistrictVenue.BAKKAL -> {
+                // Fresh produce wooden crates & green grocery sign outside Moda Bakkalı
+                val produceColors = listOf(
+                    floatArrayOf(0.88f, 0.44f, 0.12f, 1f),
+                    floatArrayOf(0.22f, 0.62f, 0.28f, 1f),
+                    floatArrayOf(0.84f, 0.22f, 0.20f, 1f)
+                )
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(venue.x, venue.height - 0.55f, frontZ + 0.08f, sx = venue.width * 0.78f, sy = 0.42f, sz = 0.16f), floatArrayOf(0.18f, 0.55f, 0.34f, 1f), specular = 0.28f, emission = 0.20f)
+                for (ci in -1..1) {
+                    val cx = venue.x + ci * 1.45f
+                    if (ci == 0) continue
+                    shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(cx, 0.28f, frontZ + 0.72f, sx = 1.0f, sy = 0.42f, sz = 0.64f), woodLight, specular = 0.10f)
+                    shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(cx - 0.20f, 0.54f, frontZ + 0.72f, sx = 0.28f, sy = 0.20f, sz = 0.28f), produceColors[ci + 1], specular = 0.12f)
+                    shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(cx + 0.20f, 0.54f, frontZ + 0.72f, sx = 0.28f, sy = 0.20f, sz = 0.28f), produceColors[(ci + 2) % 3], specular = 0.12f)
+                }
             }
             else -> Unit
         }

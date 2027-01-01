@@ -12,7 +12,8 @@ enum class FerrySpotCategory(val label: String, val badgeHex: String) {
     MUSIC_SHOP("Plak & Hediye", "#4B3759"),
     STEPS("Tarihi Geçit", "#C99A4E"),
     LANDMARK("Seyir Noktası", "#1B2A38"),
-    PUBLISHER("Yayınevi", "#3B7E34")
+    PUBLISHER("Yayınevi", "#3B7E34"),
+    GROCERY("Bakkal & Market", "#2E8B57")
 }
 
 data class FerryDistrictSpot(
@@ -60,7 +61,14 @@ data class FerryResidentSnapshot(
     val hairStyle: String,
     val hairColor: String,
     val outfitStyle: String,
-    val outfitColor: String
+    val outfitColor: String,
+    val shopState: NpcShopState = NpcShopState.WALKING,
+    val carryingBag: Boolean = false,
+    val bagColorHex: String = "#D49B54",
+    val activityText: String = "Semtte dolaşıyor",
+    val currentShopId: String? = null,
+    val currentShopTitle: String? = null,
+    val tipText: String = "Bu semtin sokakları yazmak için harika!"
 )
 
 private data class ResidentSpec(
@@ -74,7 +82,10 @@ private data class ResidentSpec(
     val hairStyle: String,
     val hairColor: String,
     val outfitStyle: String,
-    val outfitColor: String
+    val outfitColor: String,
+    val shopStops: List<ResidentShopStop> = emptyList(),
+    val defaultActivity: String = "Sahilde dolaşıyor",
+    val defaultTip: String = "Vapurdan inince ara sokaklara göz atmayı unutma!"
 )
 
 val FERRY_DISTRICT_SPOTS: List<FerryDistrictSpot> = listOf(
@@ -202,6 +213,20 @@ val FERRY_DISTRICT_SPOTS: List<FerryDistrictSpot> = listOf(
         primaryCost = 0L, secondaryCost = 180L,
         discoveryInspiration = 12, discoveryReputation = 5
     ),
+    FerryDistrictSpot(
+        id = "karakoy_bakkal",
+        route = FerryRoute.KARAKOY,
+        title = "Karaköy Köşe Bakkalı",
+        shortLabel = "Bakkal",
+        subtitle = "Sıcak ekmek, kruvasan, çay, peynir & günlük alışveriş",
+        description = "İskele yanındaki tarihi köşe bakkalı. Taze ekmek, Ezine peyniri, gazoz ve yazar defteri alabilirsin.",
+        category = FerrySpotCategory.GROCERY,
+        x = -2.4f, z = 66.0f, width = 3.8f, depth = 3.8f, height = 3.4f,
+        doorX = -2.4f, doorZ = 62.7f,
+        roofHex = "#2E8B57", wallHex = "#FAF2E0", awningHex = "#2E8B57",
+        primaryActionLabel = "Tezgâha Bak",
+        discoveryInspiration = 10, discoveryReputation = 4
+    ),
 
     // --- BEŞİKTAŞ (x in 9.5..26.5, z in 58.5..72.5) ---
     FerryDistrictSpot(
@@ -245,6 +270,20 @@ val FERRY_DISTRICT_SPOTS: List<FerryDistrictSpot> = listOf(
         doorX = 23.4f, doorZ = 62.6f,
         roofHex = "#1B2A38", wallHex = "#CBD6DF", awningHex = "#C99A4E",
         primaryActionLabel = "Editörle Görüş"
+    ),
+    FerryDistrictSpot(
+        id = "besiktas_bakkal",
+        route = FerryRoute.BESIKTAS,
+        title = "Beşiktaş Köşe Bakkalı",
+        shortLabel = "Bakkal",
+        subtitle = "Susamlı simit, çay, taze meyve & soğuk gazoz",
+        description = "Çınarların hemen yanındaki samimi mahalle bakkalı. Beşiktaş'ın taze susamlı simidi burada bulunur.",
+        category = FerrySpotCategory.GROCERY,
+        x = 29.0f, z = 66.2f, width = 4.0f, depth = 4.0f, height = 3.4f,
+        doorX = 29.0f, doorZ = 62.6f,
+        roofHex = "#2E8B57", wallHex = "#FAF2E0", awningHex = "#2E8B57",
+        primaryActionLabel = "Tezgâha Bak",
+        discoveryInspiration = 10, discoveryReputation = 4
     ),
 
     // --- ÜSKÜDAR / SALACAK (x in -5.0..13.0, z in 58.2..72.0) ---
@@ -291,6 +330,20 @@ val FERRY_DISTRICT_SPOTS: List<FerryDistrictSpot> = listOf(
         roofHex = "#2A6E55", wallHex = "#F5F2EA", awningHex = "#C99A4E",
         primaryActionLabel = "Editörle Görüş"
     ),
+    FerryDistrictSpot(
+        id = "uskudar_bakkal",
+        route = FerryRoute.USKUDAR,
+        title = "Salacak Bakkal & Manav",
+        shortLabel = "Bakkal",
+        subtitle = "Semaver çayı, taze ekmek & meyve kesesi",
+        description = "Kız Kulesi karşısında mahalle sakinlerinin uğrak noktası. Günlük ihtiyaç ve çay harmanı bulabilirsin.",
+        category = FerrySpotCategory.GROCERY,
+        x = -6.8f, z = 65.5f, width = 4.0f, depth = 4.0f, height = 3.3f,
+        doorX = -6.8f, doorZ = 62.2f,
+        roofHex = "#2E8B57", wallHex = "#FBF4E4", awningHex = "#2E8B57",
+        primaryActionLabel = "Tezgâha Bak",
+        discoveryInspiration = 10, discoveryReputation = 4
+    ),
 
     // --- EMİNÖNÜ / SİRKECİ (x in -41.5..-23.0, z in 58.5..72.5) ---
     FerryDistrictSpot(
@@ -335,6 +388,20 @@ val FERRY_DISTRICT_SPOTS: List<FerryDistrictSpot> = listOf(
         roofHex = "#8A4E28", wallHex = "#EFECE6", awningHex = "#C99A4E",
         primaryActionLabel = "Editörle Görüş"
     ),
+    FerryDistrictSpot(
+        id = "eminonu_bakkal",
+        route = FerryRoute.EMINONU,
+        title = "Eminönü Çarşı Bakkalı",
+        shortLabel = "Bakkal",
+        subtitle = "Lokum, baharat, taze kahve & günlük ürünler",
+        description = "Tarihi yarımadanın mis kokulu bakkalı. Taze lokum, Türk kahvesi ve ekmek alışverişi yapabilirsin.",
+        category = FerrySpotCategory.GROCERY,
+        x = -44.2f, z = 65.5f, width = 4.0f, depth = 4.0f, height = 3.5f,
+        doorX = -44.2f, doorZ = 62.2f,
+        roofHex = "#2E8B57", wallHex = "#F5EDE0", awningHex = "#D4882A",
+        primaryActionLabel = "Tezgâha Bak",
+        discoveryInspiration = 10, discoveryReputation = 5
+    ),
 
     // --- BÜYÜKADA (x in 29.5..46.5, z in 43.2..55.5) ---
     FerryDistrictSpot(
@@ -378,6 +445,20 @@ val FERRY_DISTRICT_SPOTS: List<FerryDistrictSpot> = listOf(
         doorX = 43.2f, doorZ = 46.2f,
         roofHex = "#3B7A8C", wallHex = "#F2EDE1", awningHex = "#C99A4E",
         primaryActionLabel = "Editörle Görüş"
+    ),
+    FerryDistrictSpot(
+        id = "adalar_bakkal",
+        route = FerryRoute.ADALAR,
+        title = "Büyükada Bakkalı",
+        shortLabel = "Bakkal",
+        subtitle = "Ev yapımı limonata, kurabiye & ada alışverişi",
+        description = "Saat kulesi yakınındaki ahşap ada bakkalı. Naneli limonata ve günlük erzak için uğrayabilirsin.",
+        category = FerrySpotCategory.GROCERY,
+        x = 48.2f, z = 49.0f, width = 4.0f, depth = 3.8f, height = 3.1f,
+        doorX = 48.2f, doorZ = 46.2f,
+        roofHex = "#2E8B57", wallHex = "#FAF8F1", awningHex = "#3B7A8C",
+        primaryActionLabel = "Tezgâha Bak",
+        discoveryInspiration = 12, discoveryReputation = 4
     )
 )
 
@@ -386,10 +467,10 @@ fun ferrySpotsForRoute(route: FerryRoute): List<FerryDistrictSpot> =
 
 fun ferryDistrictBounds(route: FerryRoute): FerryDistrictWalkBounds = when (route) {
     FerryRoute.KARAKOY -> FerryDistrictWalkBounds(-28.0f, -0.2f, 58.5f, 83.8f)
-    FerryRoute.BESIKTAS -> FerryDistrictWalkBounds(9.5f, 26.5f, 58.5f, 72.5f)
-    FerryRoute.USKUDAR -> FerryDistrictWalkBounds(-5.0f, 13.0f, 58.2f, 72.0f)
-    FerryRoute.EMINONU -> FerryDistrictWalkBounds(-41.5f, -23.0f, 58.5f, 72.5f)
-    FerryRoute.ADALAR -> FerryDistrictWalkBounds(29.5f, 46.5f, 43.2f, 55.5f)
+    FerryRoute.BESIKTAS -> FerryDistrictWalkBounds(9.5f, 32.0f, 58.5f, 72.5f)
+    FerryRoute.USKUDAR -> FerryDistrictWalkBounds(-9.8f, 13.0f, 58.2f, 72.0f)
+    FerryRoute.EMINONU -> FerryDistrictWalkBounds(-47.2f, -23.0f, 58.5f, 72.5f)
+    FerryRoute.ADALAR -> FerryDistrictWalkBounds(29.5f, 51.0f, 43.2f, 55.5f)
 }
 
 fun clampAndResolveFerryWalk(
@@ -464,88 +545,151 @@ fun findNearestFerrySpot(route: FerryRoute, px: Float, pz: Float, maxDist: Float
 }
 
 private val DISTRICT_RESIDENT_SPECS: List<ResidentSpec> = listOf(
-    // Karaköy & Galata lively street walkers (stay strictly on clear corridors & Kamondo Steps!)
+    // Karaköy & Galata lively street walkers & real shoppers!
     ResidentSpec(
         "res_k_1", "Melis", FerryRoute.KARAKOY,
-        listOf(-23.5f to 62.0f, -14.0f to 62.0f, -5.0f to 62.0f, -14.0f to 62.0f),
-        1.15f, 0.0f, "#ECC6A8", "LONG", "#3B281E", "TRENCH", "#A84A35"
+        listOf(-20.2f to 62.6f, -14.0f to 62.6f, -2.4f to 62.6f, -14.0f to 62.6f),
+        1.15f, 0.0f, "#ECC6A8", "LONG", "#3B281E", "TRENCH", "#A84A35",
+        shopStops = listOf(
+            ResidentShopStop(
+                waypointIndex = 0, shopId = "karakoy_cafe", shopTitle = "Karaköy Art Café",
+                faceX = -20.2f, faceZ = 66.0f, pauseSec = 4.2f,
+                boughtText = "Kahve & kruvasan aldı",
+                tipText = "Art Café'nin pencere kenarında yazmak ilhamı hızla doldurur!",
+                bagColorHex = "#C24A38"
+            ),
+            ResidentShopStop(
+                waypointIndex = 2, shopId = "karakoy_bakkal", shopTitle = "Karaköy Köşe Bakkalı",
+                faceX = -2.4f, faceZ = 66.0f, pauseSec = 4.8f,
+                boughtText = "Taze ekmek & Rize çayı aldı",
+                tipText = "Köşe bakkalında sıcak kruvasan yeni çıktı, çabuk tükeniyor!",
+                bagColorHex = "#2E8B57"
+            )
+        )
     ),
     ResidentSpec(
         "res_k_2", "Kerem", FerryRoute.KARAKOY,
         listOf(-14.0f to 62.2f, -14.0f to 70.6f, -14.0f to 76.2f, -14.0f to 70.6f),
-        1.05f, 0.4f, "#D9A47C", "SHORT", "#1E1A18", "BLAZER", "#2F6E7E"
+        1.05f, 0.4f, "#D9A47C", "SHORT", "#1E1A18", "BLAZER", "#2F6E7E",
+        shopStops = listOf(
+            ResidentShopStop(
+                waypointIndex = 2, shopId = "karakoy_galata", shopTitle = "Galata Kulesi Terası",
+                faceX = -14.0f, faceZ = 80.6f, pauseSec = 4.0f,
+                boughtText = "Gün batımı notları aldı",
+                tipText = "Kamondo Merdivenleri'nden çıkıp terasa bakmak harika hissettiriyor.",
+                bagColorHex = "#C99A4E"
+            )
+        )
     ),
     ResidentSpec(
         "res_k_3", "Aslı", FerryRoute.KARAKOY,
-        listOf(-25.0f to 72.4f, -19.0f to 72.4f, -8.5f to 72.4f, -3.0f to 72.4f, -14.0f to 72.4f),
-        1.25f, 0.25f, "#F4DBC5", "BOB", "#8E3A2E", "CASUAL", "#4F6F61"
+        listOf(-25.2f to 74.0f, -19.4f to 74.0f, -8.6f to 74.0f, -2.8f to 74.0f, -14.0f to 74.0f),
+        1.20f, 0.25f, "#F4DBC5", "BOB", "#8E3A2E", "CASUAL", "#4F6F61",
+        shopStops = listOf(
+            ResidentShopStop(
+                waypointIndex = 0, shopId = "karakoy_baklava", shopTitle = "Karaköy Baklava & Çay Evi",
+                faceX = -25.2f, faceZ = 77.5f, pauseSec = 4.5f,
+                boughtText = "Fıstıklı baklava kutusu aldı",
+                tipText = "Evde bekleyen varsa baklava hediye kutusu harika bir sürpriz olur.",
+                bagColorHex = "#D4882A"
+            ),
+            ResidentShopStop(
+                waypointIndex = 2, shopId = "karakoy_bookstore", shopTitle = "Kamondo Sahaf",
+                faceX = -8.6f, faceZ = 77.5f, pauseSec = 4.2f,
+                boughtText = "Nadir İstanbul baskısı aldı",
+                tipText = "Sahafın arka rafında diğer yazarların kitaplarını da inceleyebilirsin!",
+                bagColorHex = "#2F6E7E"
+            )
+        )
     ),
     ResidentSpec(
         "res_k_4", "Deniz", FerryRoute.KARAKOY,
         listOf(-16.2f to 76.4f, -11.6f to 76.4f, -11.6f to 73.2f, -16.2f to 73.2f),
-        0.95f, 0.65f, "#E2B594", "WAVY", "#6B432A", "SWEATER", "#7C3E4F"
+        0.95f, 0.65f, "#E2B594", "WAVY", "#6B432A", "SWEATER", "#7C3E4F",
+        defaultActivity = "Üst sokakta vitrin geziyor",
+        defaultTip = "Galata üst bulvarında plakçıdan galeriye kadar her yer yürüme mesafesinde."
     ),
     // Beşiktaş
     ResidentSpec(
         "res_b_1", "Cem", FerryRoute.BESIKTAS,
-        listOf(12.2f to 62.4f, 18.0f to 62.4f, 24.0f to 62.4f, 18.0f to 62.4f),
-        1.05f, 0.1f, "#E8BFA0", "FADE", "#2A1F1A", "CASUAL", "#1B2A38"
+        listOf(12.8f to 62.5f, 18.0f to 62.5f, 29.0f to 62.5f, 18.0f to 62.5f),
+        1.05f, 0.1f, "#E8BFA0", "FADE", "#2A1F1A", "CASUAL", "#1B2A38",
+        shopStops = listOf(
+            ResidentShopStop(
+                waypointIndex = 2, shopId = "besiktas_bakkal", shopTitle = "Beşiktaş Köşe Bakkalı",
+                faceX = 29.0f, faceZ = 66.2f, pauseSec = 4.6f,
+                boughtText = "Susamlı simit & gazoz aldı",
+                tipText = "Beşiktaş Bakkalı'ndan susamlı simit alıp çınar altında yiyebilirsin.",
+                bagColorHex = "#2E8B57"
+            )
+        )
     ),
     // Üsküdar
     ResidentSpec(
         "res_u_1", "Nisa", FerryRoute.USKUDAR,
-        listOf(-1.2f to 61.8f, 5.6f to 61.8f, 9.8f to 61.8f, 5.6f to 61.8f),
-        1.0f, 0.3f, "#F0CEB0", "PONYTAIL", "#3B281E", "DRESS", "#2A6E55"
+        listOf(-6.8f to 62.0f, 4.0f to 62.0f, 9.6f to 62.0f, 4.0f to 62.0f),
+        1.0f, 0.3f, "#F0CEB0", "PONYTAIL", "#3B281E", "DRESS", "#2A6E55",
+        shopStops = listOf(
+            ResidentShopStop(
+                waypointIndex = 0, shopId = "uskudar_bakkal", shopTitle = "Salacak Bakkal & Manav",
+                faceX = -6.8f, faceZ = 65.5f, pauseSec = 4.6f,
+                boughtText = "Semaver çayı & meyve aldı",
+                tipText = "Salacak'ta akşam çayı için bakkalda özel harman çay var.",
+                bagColorHex = "#2E8B57"
+            )
+        )
     ),
     // Eminönü
     ResidentSpec(
         "res_e_1", "Hakan", FerryRoute.EMINONU,
-        listOf(-38.5f to 61.8f, -32.0f to 61.8f, -25.8f to 61.8f, -32.0f to 61.8f),
-        1.1f, 0.5f, "#D9A47C", "SHORT", "#1E1A18", "VEST", "#8A4E28"
+        listOf(-44.2f to 62.0f, -38.2f to 62.0f, -25.8f to 62.0f, -32.0f to 62.0f),
+        1.1f, 0.5f, "#D9A47C", "SHORT", "#1E1A18", "VEST", "#8A4E28",
+        shopStops = listOf(
+            ResidentShopStop(
+                waypointIndex = 0, shopId = "eminonu_bakkal", shopTitle = "Eminönü Çarşı Bakkalı",
+                faceX = -44.2f, faceZ = 65.5f, pauseSec = 4.8f,
+                boughtText = "Güllü lokum & kahve aldı",
+                tipText = "Çarşı bakkalında taze çekilmiş kahve kokusu tüm sokağı sarıyor!",
+                bagColorHex = "#D4882A"
+            )
+        )
     ),
     // Büyükada
     ResidentSpec(
         "res_a_1", "Selin", FerryRoute.ADALAR,
-        listOf(32.5f to 46.2f, 38.0f to 46.2f, 43.2f to 46.2f, 38.0f to 46.2f),
-        0.95f, 0.2f, "#F4DBC5", "WAVY", "#B27A43", "DRESS", "#3B7A8C"
+        listOf(32.8f to 46.2f, 38.0f to 46.2f, 48.2f to 46.2f, 38.0f to 46.2f),
+        0.95f, 0.2f, "#F4DBC5", "WAVY", "#B27A43", "DRESS", "#3B7A8C",
+        shopStops = listOf(
+            ResidentShopStop(
+                waypointIndex = 2, shopId = "adalar_bakkal", shopTitle = "Büyükada Bakkalı",
+                faceX = 48.2f, faceZ = 49.0f, pauseSec = 4.5f,
+                boughtText = "Naneli limonata & kurabiye aldı",
+                tipText = "Büyükada Bakkalı'nın ev yapımı limonatası yürüyüş sonrası harika geliyor!",
+                bagColorHex = "#3B7A8C"
+            )
+        )
     )
 )
 
 fun ferryDistrictResidentsAt(route: FerryRoute, timeSec: Float): List<FerryResidentSnapshot> {
-    val specs = DISTRICT_RESIDENT_SPECS.filter { it.route == route }
-    return specs.map { spec ->
-        val pts = spec.waypoints
-        val count = pts.size
-        if (count < 2) {
-            val (px, pz) = pts.firstOrNull() ?: (0f to 0f)
-            return@map FerryResidentSnapshot(
-                spec.id, spec.name, px, pz, 0f, false,
-                spec.skinTone, spec.hairStyle, spec.hairColor, spec.outfitStyle, spec.outfitColor
+    return DISTRICT_RESIDENT_SPECS
+        .filter { it.route == route }
+        .map { spec ->
+            evaluateResidentTimeline(
+                id = spec.id,
+                name = spec.name,
+                waypoints = spec.waypoints,
+                shopStops = spec.shopStops,
+                speed = spec.speed,
+                phaseOffset = spec.phaseOffset,
+                timeSec = timeSec,
+                skinTone = spec.skinTone,
+                hairStyle = spec.hairStyle,
+                hairColor = spec.hairColor,
+                outfitStyle = spec.outfitStyle,
+                outfitColor = spec.outfitColor,
+                defaultActivityText = spec.defaultActivity,
+                defaultTipText = spec.defaultTip
             )
         }
-        val segmentLengths = FloatArray(count) { i ->
-            val a = pts[i]
-            val b = pts[(i + 1) % count]
-            hypot(b.first - a.first, b.second - a.second).coerceAtLeast(0.01f)
-        }
-        val totalLen = segmentLengths.sum().coerceAtLeast(0.01f)
-        var d = ((timeSec * spec.speed) + spec.phaseOffset * totalLen) % totalLen
-        if (d < 0f) d += totalLen
-        var idx = 0
-        while (idx < count - 1 && d > segmentLengths[idx]) {
-            d -= segmentLengths[idx]
-            idx++
-        }
-        val a = pts[idx]
-        val b = pts[(idx + 1) % count]
-        val t = (d / segmentLengths[idx]).coerceIn(0f, 1f)
-        val x = a.first + (b.first - a.first) * t
-        val z = a.second + (b.second - a.second) * t
-        val facing = kotlin.math.atan2(b.first - a.first, b.second - a.second)
-        val wobble = sin(timeSec * 0.4f + spec.phaseOffset) * 0.03f
-        FerryResidentSnapshot(
-            spec.id, spec.name, x + wobble, z, facing, true,
-            spec.skinTone, spec.hairStyle, spec.hairColor, spec.outfitStyle, spec.outfitColor
-        )
-    }
 }
