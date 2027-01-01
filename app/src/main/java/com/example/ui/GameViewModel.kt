@@ -194,6 +194,7 @@ import com.example.data.model.evaluateMayorElection
 import com.example.data.model.policyRoyaltyMultiplier
 import com.example.data.remote.CloudMultiplayerRepository
 import com.example.data.remote.LanBookSale
+import com.example.ui.panels.NpcDialogueTopicKey
 import com.example.ui.audio.VehicleAudioPlayer
 import com.example.ui.gl.ForeignPlazaSpot
 import com.example.ui.gl.RayPickResult
@@ -782,6 +783,9 @@ class GameViewModel(
 
     private val _selectedShopkeeper = MutableStateFlow<ShopkeeperSpec?>(null)
     val selectedShopkeeper = _selectedShopkeeper.asStateFlow()
+
+    private val _activeNpcChat = MutableStateFlow<SimNpcState?>(null)
+    val activeNpcChat = _activeNpcChat.asStateFlow()
 
     private val _shopkeeperLoyalty = MutableStateFlow<Map<String, Int>>(emptyMap())
     val shopkeeperLoyalty = _shopkeeperLoyalty.asStateFlow()
@@ -1469,6 +1473,15 @@ class GameViewModel(
 
         val walls = homeWalls.value
         val updated = current.mapIndexed { idx, sim ->
+            val isChatting = _activeNpcChat.value?.npcId == sim.npcId
+            val isPending = pendingSimInteract?.first?.npcId == sim.npcId
+            if (isChatting || isPending) {
+                val dxP = _playerX.value - sim.posX
+                val dzP = _playerZ.value - sim.posZ
+                val face = if (hypot(dxP, dzP) > 0.01f) atan2(dxP, dzP) else sim.facing
+                return@mapIndexed sim.copy(facing = face, routine = RoutineActivity.STROLL)
+            }
+
             val (goalX, goalZ, routine) = routineTargetFor(sim, hour, idx)
             val isHousehold = sim.role == SimRole.SPOUSE || sim.role == SimRole.CHILD
 
@@ -3698,6 +3711,10 @@ class GameViewModel(
 
     fun interactWithNpc(sim: SimNpcState, interaction: SimInteraction) {
         _worldTapTarget.value = null
+        if (interaction == SimInteraction.CHAT) {
+            openNpcChat(sim)
+            return
+        }
         val dist = hypot(_playerX.value - sim.posX, _playerZ.value - sim.posZ)
         if (dist > 2.6f) {
             pendingSimInteract = sim to interaction
@@ -3726,9 +3743,8 @@ class GameViewModel(
                 msg = "${sim.name} ile içten selamlaştın!"
             }
             SimInteraction.CHAT -> {
-                fGain = (12 * socialMult).roundToInt()
-                socialGain = 26
-                msg = "${sim.name} ile keyifli sohbet! +Sosyal"
+                openNpcChat(sim)
+                return
             }
             SimInteraction.JOKE -> {
                 fGain = (14 * socialMult).roundToInt()
@@ -3910,6 +3926,122 @@ class GameViewModel(
                 )
             )
             showToast(msg, if (rGain > 0) "#C86475" else "#2F6E7E")
+        }
+    }
+
+    fun openNpcChat(sim: SimNpcState) {
+        _worldTapTarget.value = null
+        walkTarget = null
+        pendingSimInteract = null
+
+        val liveSim = _liveNpcs.value.firstOrNull { it.npcId == sim.npcId } ?: sim
+        if (_activeInterior.value == null) {
+            val dist = hypot(_playerX.value - liveSim.posX, _playerZ.value - liveSim.posZ)
+            if (dist > 3.0f) {
+                _playerX.value = liveSim.posX - 1.1f
+                _playerZ.value = liveSim.posZ
+            }
+            val dx = liveSim.posX - _playerX.value
+            val dz = liveSim.posZ - _playerZ.value
+            _playerFacing.value = atan2(dx, dz)
+
+            _liveNpcs.value = _liveNpcs.value.map {
+                if (it.npcId == liveSim.npcId) {
+                    it.copy(facing = atan2(-dx, -dz))
+                } else it
+            }
+        }
+
+        _activeActionLabel.value = "${liveSim.name} ile sohbette"
+        _activeNpcChat.value = liveSim
+    }
+
+    fun closeNpcChat() {
+        _activeNpcChat.value = null
+        _activeActionLabel.value = ""
+    }
+
+    fun conductNpcChatTopic(topicKey: NpcDialogueTopicKey, cost: Long) {
+        val activeSim = _activeNpcChat.value ?: return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+
+        if (cost > 0 && profile.money < cost) {
+            showToast("Bunun için $cost ₺ gerekli.", "#A84A35")
+            return
+        }
+
+        val traits = profile.traitList()
+        val socialMult = if (traits.contains(SimTrait.SOCIAL_BUTTERFLY)) 1.3f else 1.0f
+        val romanticMult = if (traits.contains(SimTrait.ROMANTIC) || profile.aspirationEnum() == SimAspiration.SOULMATE) 1.3f else 1.0f
+
+        var fGain = 0
+        var rGain = 0
+        var socialGain = 20
+        var funGain = 12
+        var inspirationGain = 0
+
+        when (topicKey) {
+            NpcDialogueTopicKey.LITERATURE -> {
+                fGain = (15 * socialMult).roundToInt()
+                socialGain = 22
+                funGain = 14
+                inspirationGain = 20
+            }
+            NpcDialogueTopicKey.NEIGHBORHOOD -> {
+                fGain = (12 * socialMult).roundToInt()
+                socialGain = 24
+                funGain = 20
+            }
+            NpcDialogueTopicKey.DEEP_TALK -> {
+                fGain = (18 * socialMult).roundToInt()
+                socialGain = 20
+                funGain = 12
+                inspirationGain = 14
+            }
+            NpcDialogueTopicKey.ROMANCE -> {
+                fGain = (10 * socialMult).roundToInt()
+                rGain = (16 * romanticMult).roundToInt()
+                socialGain = 22
+                funGain = 18
+            }
+            NpcDialogueTopicKey.TREAT -> {
+                fGain = (22 * socialMult).roundToInt()
+                socialGain = 28
+                funGain = 22
+            }
+        }
+
+        val newFriend = (activeSim.friendship + fGain).coerceIn(0, 100)
+        val newRomance = (activeSim.romance + rGain).coerceIn(0, 100)
+        val newRole = when {
+            activeSim.role == SimRole.SPOUSE || activeSim.role == SimRole.CHILD -> activeSim.role
+            newRomance >= 50 -> SimRole.PARTNER
+            newFriend >= 35 -> SimRole.FRIEND
+            else -> SimRole.NEIGHBOR
+        }
+
+        val updatedSim = activeSim.copy(
+            friendship = newFriend,
+            romance = newRomance,
+            role = newRole
+        )
+
+        _activeNpcChat.value = updatedSim
+        _liveNpcs.value = _liveNpcs.value.map { if (it.npcId == updatedSim.npcId) updatedSim else it }
+
+        viewModelScope.launch {
+            repository.upsertSimRelationship(updatedSim)
+            val updates = mutableMapOf<String, Any>(
+                "socialNeed" to (profile.socialNeed + socialGain).coerceAtMost(100),
+                "funNeed" to (profile.funNeed + funGain).coerceAtMost(100)
+            )
+            if (cost > 0) {
+                updates["money"] = (profile.money - cost).coerceAtLeast(0L)
+            }
+            if (inspirationGain > 0) {
+                updates["inspiration"] = (profile.inspiration + inspirationGain).coerceAtMost(100)
+            }
+            repository.updateProfileFields(currentUserId, updates)
         }
     }
 

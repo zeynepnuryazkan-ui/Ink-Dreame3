@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.ChildCare
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.HistoryEdu
 import androidx.compose.material.icons.rounded.Home
@@ -316,6 +317,7 @@ fun SimsDrawerPanel(
     onSelectCareer: (SimCareer) -> Unit,
     onGoToWork: () -> Unit,
     onSelectSimForPie: (SimNpcState) -> Unit,
+    onChatWithSim: (SimNpcState) -> Unit = {},
     onHaveChild: (SimNpcState) -> Unit,
     onUseInventoryItem: (InventoryItem) -> Unit,
     onOpenWritingDesk: () -> Unit = {},
@@ -707,33 +709,54 @@ fun SimsDrawerPanel(
                                 border = BorderStroke(1.dp, if (sim.role == SimRole.SPOUSE) RoseWedding else ParchmentBorder),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text("${sim.name} · ${sim.statusBadge}", style = MaterialTheme.typography.titleSmall, color = InkNavy)
                                         Text("${sim.traitLabel} · ${sim.routine.label}", style = MaterialTheme.typography.labelSmall, color = InkMuted)
                                         Text("Dostluk %${sim.friendship}  •  Aşk %${sim.romance}", style = MaterialTheme.typography.labelSmall, color = RoseWedding)
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
                                         if (sim.role == SimRole.SPOUSE && profile.childName.isBlank()) {
                                             OutlinedButton(
                                                 onClick = { onHaveChild(sim) },
-                                                modifier = Modifier.height(48.dp)
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp)
                                             ) {
                                                 Icon(Icons.Rounded.ChildCare, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Çocuk", fontSize = 11.sp)
+                                                Text("Çocuk", fontSize = 11.sp, maxLines = 1)
                                             }
+                                        }
+                                        Button(
+                                            onClick = { onChatWithSim(sim); onClose() },
+                                            colors = ButtonDefaults.buttonColors(containerColor = ModaSage),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("relation_chat_button_${sim.npcId}")
+                                        ) {
+                                            Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(15.dp), tint = ParchmentLight)
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Sohbet", fontSize = 11.sp, color = ParchmentLight, maxLines = 1)
                                         }
                                         Button(
                                             onClick = { onSelectSimForPie(sim); onClose() },
                                             colors = ButtonDefaults.buttonColors(containerColor = MarmaraTeal),
-                                            modifier = Modifier.height(48.dp)
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("relation_interact_button_${sim.npcId}")
                                         ) {
-                                            Text("Etkileş", fontSize = 11.sp)
+                                            Text("Etkileş", fontSize = 11.sp, maxLines = 1)
                                         }
                                     }
                                 }

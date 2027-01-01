@@ -138,6 +138,7 @@ import com.example.ui.panels.ForeignVenueSheet
 import com.example.ui.panels.HospitalSheet
 import com.example.ui.panels.IstanbulDistrictMapSheet
 import com.example.ui.panels.ResidentInteractionCard
+import com.example.ui.panels.NpcChatSheet
 import com.example.ui.panels.ShopkeeperCard
 import com.example.ui.panels.WorkShiftDecisionDialog
 import com.example.ui.panels.OfflineWelcomeDialog
@@ -240,6 +241,7 @@ fun GameWorldScreen(
     val activeBakkalShop by viewModel.activeBakkalShop.collectAsStateWithLifecycle()
     val selectedResident by viewModel.selectedResident.collectAsStateWithLifecycle()
     val selectedShopkeeper by viewModel.selectedShopkeeper.collectAsStateWithLifecycle()
+    val activeNpcChat by viewModel.activeNpcChat.collectAsStateWithLifecycle()
     val shopkeeperLoyalty by viewModel.shopkeeperLoyalty.collectAsStateWithLifecycle()
     val claimedShopkeeperTreats by viewModel.claimedShopkeeperTreats.collectAsStateWithLifecycle()
     val activeWorkShiftEvent by viewModel.activeWorkShiftEvent.collectAsStateWithLifecycle()
@@ -896,6 +898,7 @@ fun GameWorldScreen(
                             onSelectSimForPie = { sim ->
                                 viewModel.onRayPick(com.example.ui.gl.RayPickResult.PickedSim(sim))
                             },
+                            onChatWithSim = viewModel::openNpcChat,
                             onHaveChild = { sim ->
                                 viewModel.interactWithNpc(sim, SimInteraction.HAVE_CHILD)
                             },
@@ -1045,6 +1048,17 @@ fun GameWorldScreen(
                     onGreet = { viewModel.greetResident(resident) },
                     onAskTip = { viewModel.askResidentTip(resident) },
                     onGoToShop = viewModel::visitResidentShop
+                )
+            }
+
+            activeNpcChat?.let { sim ->
+                NpcChatSheet(
+                    sim = sim,
+                    profile = profile,
+                    onClose = viewModel::closeNpcChat,
+                    onTopicSelected = { topicKey, cost ->
+                        viewModel.conductNpcChatTopic(topicKey, cost)
+                    }
                 )
             }
 
