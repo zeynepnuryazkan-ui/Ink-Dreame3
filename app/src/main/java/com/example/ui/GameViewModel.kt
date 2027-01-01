@@ -2013,6 +2013,10 @@ class GameViewModel(
         _cameraYaw.value += delta
     }
 
+    fun rotatePlayer(delta: Float) {
+        _playerFacing.value += delta
+    }
+
     fun adjustZoom(delta: Float) {
         _cameraZoom.value = (_cameraZoom.value + delta).coerceIn(0.48f, 2.35f)
     }

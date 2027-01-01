@@ -67,6 +67,7 @@ import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Train
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Wash
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.ButtonDefaults
@@ -250,6 +251,7 @@ fun GameWorldScreen(
     val courthouseSession by viewModel.courthouseSession.collectAsStateWithLifecycle()
     val politicsState by viewModel.politicsState.collectAsStateWithLifecycle()
     val politicsInitialTab by viewModel.politicsInitialTab.collectAsStateWithLifecycle()
+    val gameSeason by viewModel.gameSeason.collectAsStateWithLifecycle()
     val visualNovelState by viewModel.visualNovelState.collectAsStateWithLifecycle()
     val savedCharacters by viewModel.savedCharacters.collectAsStateWithLifecycle()
     val isSavingCharacter by viewModel.isCreatingCharacter.collectAsStateWithLifecycle()
@@ -556,6 +558,26 @@ fun GameWorldScreen(
                                      Icon(Icons.Rounded.Face, contentDescription = "Karakter Stüdyosu", tint = BrassGold, modifier = Modifier.size(18.dp))
                                      Spacer(modifier = Modifier.width(5.dp))
                                      Text("Stüdyo", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                                 }
+                             }
+
+                             val seasonColor = parseHexColor(gameSeason.accentHex, Terracotta)
+                             Surface(
+                                 onClick = viewModel::cycleSeason,
+                                 shape = RoundedCornerShape(50),
+                                 color = seasonColor.copy(alpha = 0.92f),
+                                 border = BorderStroke(1.2.dp, BrassGold),
+                                 modifier = Modifier
+                                     .height(48.dp)
+                                     .testTag("top_bar_season_button")
+                             ) {
+                                 Row(
+                                     modifier = Modifier.padding(horizontal = 12.dp),
+                                     verticalAlignment = Alignment.CenterVertically
+                                 ) {
+                                     Icon(Icons.Rounded.WbSunny, contentDescription = "Mevsimler", tint = ParchmentLight, modifier = Modifier.size(18.dp))
+                                     Spacer(modifier = Modifier.width(5.dp))
+                                     Text(gameSeason.label.split(" ").first(), style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
                                  }
                              }
 
