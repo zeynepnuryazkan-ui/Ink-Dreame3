@@ -1,6 +1,7 @@
 package com.example.ui.gl
 
 import android.opengl.GLES20
+import com.example.data.model.ActiveBuildingInterior
 import com.example.data.model.DistrictVenue
 import com.example.data.model.FERRY_DISTRICT_SPOTS
 import com.example.data.model.FerryDistrictSpot
@@ -8,6 +9,8 @@ import com.example.data.model.FerryRoute
 import com.example.data.model.FerrySeatArea
 import com.example.data.model.FerrySpotCategory
 import com.example.data.model.ForeignDistrictSpot
+import com.example.data.model.InteriorKind
+import com.example.data.model.InteriorStationKind
 import com.example.data.model.ferrySpotsForRoute
 import com.example.data.model.foreignSpotsForRoute
 import com.example.data.model.FurnitureKind
@@ -40,6 +43,7 @@ import com.example.data.model.wallEdgeWorldCenter
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
 class FurnitureAndCity3DRenderer(
@@ -649,6 +653,12 @@ class FurnitureAndCity3DRenderer(
             }
 
             else -> {
+                // Grounded stone plinth collar
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(spot.x, 0.14f, spot.z, sx = spot.width + 0.18f, sy = 0.22f, sz = spot.depth + 0.18f),
+                    stoneDark, specular = 0.12f
+                )
                 // Building main block
                 shader.drawMesh(
                     meshes.cube, vpMatrix,
@@ -663,26 +673,65 @@ class FurnitureAndCity3DRenderer(
                 )
                 // Front facade faces -Z (toward the waterfront / upper boulevard)
                 val frontZ = spot.z - spot.depth * 0.5f - 0.04f
-                // Warm lit entrance door + glass windows
+                // Door surround frame + glass-panel wooden door
                 shader.drawMesh(
                     meshes.cube, vpMatrix,
-                    shader.buildModelMatrix(spot.x, 1.05f, frontZ, sx = 1.05f, sy = 1.9f, sz = 0.16f),
-                    woodDark, specular = 0.2f
+                    shader.buildModelMatrix(spot.x, 1.08f, frontZ, sx = 1.24f, sy = 2.02f, sz = 0.14f),
+                    stoneDark, specular = 0.16f
+                )
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(spot.x, 1.05f, frontZ - 0.03f, sx = 1.02f, sy = 1.88f, sz = 0.12f),
+                    woodDark, specular = 0.26f
+                )
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(spot.x, 1.38f, frontZ - 0.05f, sx = 0.62f, sy = 0.85f, sz = 0.10f),
+                    warmLamp, specular = 0.72f, emission = 0.26f
                 )
                 for (side in floatArrayOf(-1f, 1f)) {
+                    val wx = spot.x + side * (spot.width * 0.29f)
                     shader.drawMesh(
                         meshes.cube, vpMatrix,
-                        shader.buildModelMatrix(spot.x + side * (spot.width * 0.29f), 1.55f, frontZ, sx = 0.92f, sy = 1.15f, sz = 0.12f),
-                        glassCol, specular = 0.65f, emission = 0.18f
+                        shader.buildModelMatrix(wx, 1.55f, frontZ, sx = 1.06f, sy = 1.28f, sz = 0.10f),
+                        woodDark, specular = 0.18f
+                    )
+                    shader.drawMesh(
+                        meshes.cube, vpMatrix,
+                        shader.buildModelMatrix(wx, 1.55f, frontZ - 0.03f, sx = 0.90f, sy = 1.12f, sz = 0.10f),
+                        glassCol, specular = 0.75f, emission = 0.24f
+                    )
+                    // Window sill & flower planter box
+                    shader.drawMesh(
+                        meshes.cube, vpMatrix,
+                        shader.buildModelMatrix(wx, 0.84f, frontZ - 0.18f, sx = 0.94f, sy = 0.18f, sz = 0.24f),
+                        woodLight, specular = 0.12f
+                    )
+                    shader.drawMesh(
+                        meshes.sphere, vpMatrix,
+                        shader.buildModelMatrix(wx - 0.22f, 0.98f, frontZ - 0.18f, sx = 0.20f, sy = 0.14f, sz = 0.20f),
+                        greenPlant, specular = 0.12f
+                    )
+                    shader.drawMesh(
+                        meshes.sphere, vpMatrix,
+                        shader.buildModelMatrix(wx + 0.18f, 0.99f, frontZ - 0.18f, sx = 0.18f, sy = 0.14f, sz = 0.18f),
+                        floatArrayOf(0.88f, 0.34f, 0.36f, 1f), specular = 0.18f
                     )
                 }
-                // Awning & glowing brass sign
+                // Striped awning canopy & glowing brass sign
                 if (awningCol != null) {
                     shader.drawMesh(
                         meshes.cube, vpMatrix,
-                        shader.buildModelMatrix(spot.x, 2.38f, frontZ - 0.58f, sx = spot.width * 0.9f, sy = 0.16f, sz = 1.2f),
-                        awningCol, specular = 0.22f
+                        shader.buildModelMatrix(spot.x, 2.38f, frontZ - 0.58f, rotXDeg = -12f, sx = spot.width * 0.9f, sy = 0.14f, sz = 1.2f),
+                        awningCol, specular = 0.24f
                     )
+                    for (ri in -2..2 step 2) {
+                        shader.drawMesh(
+                            meshes.cube, vpMatrix,
+                            shader.buildModelMatrix(spot.x + ri * (spot.width * 0.16f), 2.41f, frontZ - 0.58f, rotXDeg = -12f, sx = spot.width * 0.11f, sy = 0.16f, sz = 1.22f),
+                            whiteMat, specular = 0.18f
+                        )
+                    }
                 }
                 shader.drawMesh(
                     meshes.cube, vpMatrix,
@@ -1012,18 +1061,44 @@ class FurnitureAndCity3DRenderer(
             }
             else -> Unit
         }
-        // Entrance door & awning canopy on front face (+Z)
+        // Entrance plinth, warm glass-framed door & striped awning canopy on front face (+Z)
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(venue.x, 1.15f, frontZ, sx = 1.6f, sy = 2.3f, sz = 0.12f),
+            shader.buildModelMatrix(venue.x, 0.09f, venue.z, sx = venue.width + 0.22f, sy = 0.18f, sz = venue.depth + 0.22f),
+            sidewalkCol, specular = 0.10f
+        )
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(venue.x, 1.15f, frontZ, sx = 1.66f, sy = 2.32f, sz = 0.14f),
             woodDark, specular = 0.28f
         )
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(venue.x, 2.55f, frontZ + 0.55f, rotXDeg = 14f, sx = if (venue.isPublisher) 4.2f else 3.2f, sy = 0.16f, sz = 1.35f),
-            roof, specular = 0.22f
+            shader.buildModelMatrix(venue.x, 1.38f, frontZ + 0.03f, sx = 1.02f, sy = 1.22f, sz = 0.12f),
+            floatArrayOf(0.98f, 0.89f, 0.68f, 1f), specular = 0.78f, emission = 0.28f
         )
-        // Multi-story lit windows
+        val awningWidth = if (venue.isPublisher) 4.2f else 3.4f
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(venue.x, 2.55f, frontZ + 0.55f, rotXDeg = 14f, sx = awningWidth, sy = 0.16f, sz = 1.35f),
+            roof, specular = 0.24f
+        )
+        for (ri in floatArrayOf(-0.28f, 0f, 0.28f)) {
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(venue.x + ri * awningWidth, 2.57f, frontZ + 0.55f, rotXDeg = 14f, sx = awningWidth * 0.12f, sy = 0.18f, sz = 1.37f),
+                whiteMat, specular = 0.18f
+            )
+        }
+        // Sidewalk potted shrubs beside entrance door
+        if (!venue.isPublisher && venue != DistrictVenue.HOSPITAL && venue != DistrictVenue.COURTHOUSE) {
+            for (side in floatArrayOf(-1f, 1f)) {
+                val px = venue.x + side * 1.15f
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(px, 0.24f, frontZ + 0.34f, sx = 0.36f, sy = 0.42f, sz = 0.36f), woodLight, specular = 0.15f)
+                shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(px, 0.58f, frontZ + 0.34f, sx = 0.44f, sy = 0.42f, sz = 0.44f), greenPlant, specular = 0.12f)
+            }
+        }
+        // Multi-story lit framed windows
         val floors = (venue.height / 2.5f).toInt().coerceIn(1, 4)
         for (fl in 0 until floors) {
             val wy = 1.6f + fl * 2.4f
@@ -1032,10 +1107,15 @@ class FurnitureAndCity3DRenderer(
                     if (fl == 0 && wx == 0f) continue
                     shader.drawMesh(
                         meshes.cube, vpMatrix,
-                        shader.buildModelMatrix(venue.x + wx, wy, frontZ, sx = 1.35f, sy = 1.15f, sz = 0.08f),
+                        shader.buildModelMatrix(venue.x + wx, wy, frontZ - 0.01f, sx = 1.50f, sy = 1.30f, sz = 0.08f),
+                        woodDark, specular = 0.18f
+                    )
+                    shader.drawMesh(
+                        meshes.cube, vpMatrix,
+                        shader.buildModelMatrix(venue.x + wx, wy, frontZ + 0.02f, sx = 1.30f, sy = 1.10f, sz = 0.08f),
                         if (venue.isPublisher) floatArrayOf(0.98f, 0.90f, 0.72f, 1f) else floatArrayOf(0.84f, 0.92f, 0.96f, 1f),
-                        specular = 0.75f,
-                        emission = if (venue.isPublisher) 0.30f else 0.20f
+                        specular = 0.78f,
+                        emission = if (venue.isPublisher) 0.32f else 0.24f
                     )
                 }
             }
@@ -2369,6 +2449,216 @@ class FurnitureAndCity3DRenderer(
                 box(0f, 0.055f, 0f, 1.48f, 0.025f, 1.48f, primary, spec = 0.02f)
                 box(0f, 0.065f, 0f, 1.12f, 0.025f, 1.12f, accent, spec = 0.02f)
             }
+        }
+    }
+
+    /**
+     * Renders a rich walkable 3D cutaway interior room (10.0m x 8.6m) for Bakkals, Cafés, Bookstores,
+     * Galleries, and Civic Venues with shelves, produce displays, cash registers, lamps, and exit doorway.
+     */
+    fun drawBuildingInterior(
+        vpMatrix: FloatArray,
+        interior: ActiveBuildingInterior,
+        playerX: Float,
+        playerZ: Float,
+        timeSec: Float
+    ) {
+        val floorBase = parseGlHex(interior.floorHex, floatArrayOf(0.89f, 0.82f, 0.70f, 1f))
+        val floorAlt = floatArrayOf(
+            (floorBase[0] * 0.86f).coerceIn(0f, 1f),
+            (floorBase[1] * 0.86f).coerceIn(0f, 1f),
+            (floorBase[2] * 0.86f).coerceIn(0f, 1f),
+            1f
+        )
+        val wallCol = parseGlHex(interior.wallHex, whiteMat)
+        val accentCol = parseGlHex(interior.accentHex, goldMat)
+        val warmBulb = floatArrayOf(1.0f, 0.90f, 0.62f, 1f)
+        val emeraldExit = floatArrayOf(0.18f, 0.64f, 0.38f, 1f)
+        val glassCool = floatArrayOf(0.68f, 0.88f, 0.96f, 1f)
+
+        // 1. Checkered warm tile / wood plank floor (X in -5..+5, Z in -4.3..+4.3)
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(0f, -0.08f, 0f, sx = 10.6f, sy = 0.16f, sz = 9.0f),
+            woodDark, specular = 0.12f
+        )
+        for (gx in -4..4) {
+            for (gz in -4..3) {
+                val tx = gx * 1.0f
+                val tz = gz * 1.0f + 0.35f
+                val col = if ((gx + gz) % 2 == 0) floorBase else floorAlt
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(tx, 0.01f, tz, sx = 0.98f, sy = 0.04f, sz = 0.98f),
+                    col, specular = 0.24f
+                )
+            }
+        }
+
+        // 2. Cutaway walls: full back wall (-Z), full side walls (±X), low glazed front threshold (+Z)
+        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 1.65f, -4.35f, sx = 10.2f, sy = 3.3f, sz = 0.22f), wallCol, specular = 0.12f)
+        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 0.18f, -4.22f, sx = 10.0f, sy = 0.32f, sz = 0.08f), woodDark, specular = 0.18f)
+        for (sxSide in floatArrayOf(-1f, 1f)) {
+            val wx = sxSide * 4.95f
+            shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(wx, 1.65f, 0f, sx = 0.22f, sy = 3.3f, sz = 8.9f), wallCol, specular = 0.12f)
+            shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(wx - sxSide * 0.12f, 0.18f, 0f, sx = 0.08f, sy = 0.32f, sz = 8.6f), woodDark, specular = 0.18f)
+            // Framed wall posters / artwork on side walls
+            shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(wx - sxSide * 0.14f, 1.85f, -1.6f, sx = 0.06f, sy = 0.95f, sz = 1.25f), accentCol, specular = 0.26f)
+            shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(wx - sxSide * 0.15f, 1.85f, -1.6f, sx = 0.05f, sy = 0.78f, sz = 1.05f), whiteMat, specular = 0.14f)
+        }
+        // Front cutaway storefront wall segments beside doorway
+        for (sxSide in floatArrayOf(-1f, 1f)) {
+            shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(sxSide * 3.15f, 0.32f, 4.35f, sx = 3.5f, sy = 0.64f, sz = 0.20f), wallCol, specular = 0.15f)
+            shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(sxSide * 1.15f, 1.15f, 4.35f, sx = 0.22f, sy = 2.3f, sz = 0.24f), accentCol, specular = 0.32f)
+        }
+
+        // Glowing green welcome/exit mat at front doorway (0f, 3.85f)
+        val exitNear = hypot(playerX, playerZ - 3.72f) < 1.35f
+        val exitEmit = if (exitNear) 0.45f + abs(sin(timeSec * 4.5f)) * 0.30f else 0.18f
+        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 0.03f, 3.88f, sx = 1.75f, sy = 0.05f, sz = 0.85f), emeraldExit, specular = 0.15f, emission = exitEmit)
+        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 0.04f, 3.88f, sx = 1.35f, sy = 0.055f, sz = 0.55f), goldMat, specular = 0.4f, emission = exitEmit * 0.8f)
+
+        // 3. Warm hanging brass pendant lamps overhead
+        for (lx in floatArrayOf(-2.4f, 0.0f, 2.4f)) {
+            shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(lx, 3.45f, -0.5f, sx = 0.04f, sy = 1.15f, sz = 0.04f), metalCol, specular = 0.7f)
+            shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(lx, 2.86f, -0.5f, sx = 0.56f, sy = 0.26f, sz = 0.56f), accentCol, specular = 0.45f)
+            shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(lx, 2.74f, -0.5f, sx = 0.22f, sy = 0.22f, sz = 0.22f), warmBulb, specular = 0.6f, emission = 0.78f)
+        }
+
+        // 4. Kind-specific interior furnishings & stocked props
+        when (interior.kind) {
+            InteriorKind.BAKKAL -> {
+                // Checkout L-counter (-2.2, -1.9) with brass balance scale & cash register
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-2.2f, 0.52f, -1.95f, sx = 2.65f, sy = 1.04f, sz = 0.82f), woodLight, specular = 0.18f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-2.2f, 1.06f, -1.95f, sx = 2.75f, sy = 0.08f, sz = 0.90f), woodDark, specular = 0.26f)
+                // Cash register & brass grocery scale + bread basket on counter
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-2.85f, 1.24f, -1.92f, sx = 0.46f, sy = 0.30f, sz = 0.38f), blackMat, specular = 0.55f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(-1.75f, 1.18f, -1.85f, sx = 0.22f, sy = 0.20f, sz = 0.22f), goldMat, specular = 0.82f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(-1.75f, 1.32f, -1.85f, sx = 0.44f, sy = 0.05f, sz = 0.18f), goldMat, specular = 0.82f)
+                // Jar of colorful Turkish candies on counter
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(-1.15f, 1.22f, -1.78f, sx = 0.26f, sy = 0.28f, sz = 0.26f), floatArrayOf(0.92f, 0.34f, 0.32f, 1f), specular = 0.65f, emission = 0.08f)
+
+                // Back-wall stocked grocery wooden shelving unit (0.35, -3.65)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0.35f, 1.28f, -3.72f, sx = 4.2f, sy = 2.52f, sz = 0.62f), woodDark, specular = 0.14f)
+                val shelfColors = listOf(
+                    floatArrayOf(0.84f, 0.22f, 0.20f, 1f), // Tea tins
+                    floatArrayOf(0.92f, 0.72f, 0.34f, 1f), // Bread & biscuits
+                    floatArrayOf(0.18f, 0.56f, 0.34f, 1f), // Olive oil jars
+                    floatArrayOf(0.24f, 0.48f, 0.76f, 1f)  // Sugar & rice packs
+                )
+                for (row in 0..2) {
+                    val sy = 0.65f + row * 0.68f
+                    shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0.35f, sy - 0.12f, -3.62f, sx = 3.98f, sy = 0.06f, sz = 0.52f), woodLight, specular = 0.16f)
+                    for (slot in -3..3) {
+                        val ix = 0.35f + slot * 0.52f
+                        val c = shelfColors[(slot + row + 6) % shelfColors.size]
+                        if (row == 1 && slot % 2 == 0) {
+                            shader.drawMesh(meshes.capsule, vpMatrix, shader.buildModelMatrix(ix, sy + 0.06f, -3.52f, rotXDeg = 90f, sx = 0.24f, sy = 0.34f, sz = 0.18f), floatArrayOf(0.88f, 0.68f, 0.36f, 1f), specular = 0.12f)
+                        } else {
+                            shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(ix, sy + 0.10f, -3.52f, sx = 0.32f, sy = 0.32f, sz = 0.24f), c, specular = 0.28f)
+                        }
+                    }
+                }
+
+                // Right-wall illuminated beverage & dairy cooler fridge (4.25, -1.2)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(4.28f, 1.24f, -1.2f, sx = 0.78f, sy = 2.42f, sz = 2.15f), whiteMat, specular = 0.52f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(3.86f, 1.28f, -1.2f, sx = 0.08f, sy = 2.02f, sz = 1.88f), glassCool, specular = 0.85f, emission = 0.26f)
+                for (bi in -2..2) {
+                    val bz = -1.2f + bi * 0.34f
+                    val bottleCol = if (bi % 2 == 0) floatArrayOf(0.18f, 0.68f, 0.42f, 1f) else floatArrayOf(0.96f, 0.96f, 0.98f, 1f)
+                    shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(3.96f, 0.92f, bz, sx = 0.14f, sy = 0.34f, sz = 0.14f), bottleCol, specular = 0.6f, emission = 0.12f)
+                    shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(3.96f, 1.56f, bz, sx = 0.14f, sy = 0.34f, sz = 0.14f), floatArrayOf(0.92f, 0.52f, 0.18f, 1f), specular = 0.6f, emission = 0.12f)
+                }
+
+                // Central wooden fruit & bread island display (1.1, 0.22)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(1.1f, 0.42f, 0.22f, sx = 1.38f, sy = 0.76f, sz = 1.08f), woodLight, specular = 0.14f)
+                val produceColors = listOf(
+                    floatArrayOf(0.90f, 0.46f, 0.14f, 1f),
+                    floatArrayOf(0.84f, 0.20f, 0.18f, 1f),
+                    floatArrayOf(0.24f, 0.62f, 0.26f, 1f)
+                )
+                for (px in -1..1) {
+                    for (pz in floatArrayOf(-0.22f, 0.22f)) {
+                        val col = produceColors[(px + 2 + (if (pz > 0f) 1 else 0)) % produceColors.size]
+                        shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(1.1f + px * 0.34f, 0.88f, 0.22f + pz, sx = 0.24f, sy = 0.20f, sz = 0.24f), col, specular = 0.18f)
+                    }
+                }
+            }
+
+            InteriorKind.CAFE_BAKERY -> {
+                // Espresso bar counter + gleaming espresso machine + warm pastry glass vitrine
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-2.15f, 0.54f, -1.95f, sx = 2.85f, sy = 1.06f, sz = 0.84f), woodDark, specular = 0.22f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-2.15f, 1.10f, -1.95f, sx = 2.95f, sy = 0.08f, sz = 0.92f), whiteMat, specular = 0.48f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-2.85f, 1.38f, -2.02f, sx = 0.72f, sy = 0.50f, sz = 0.44f), metalCol, specular = 0.85f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-1.45f, 1.36f, -1.92f, sx = 0.95f, sy = 0.46f, sz = 0.56f), glassCool, specular = 0.82f, emission = 0.22f)
+                for (px in floatArrayOf(-1.68f, -1.25f)) {
+                    shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(px, 1.24f, -1.92f, sx = 0.22f, sy = 0.14f, sz = 0.22f), goldMat, specular = 0.16f)
+                }
+                // Wall menu board
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-2.15f, 2.05f, -4.18f, sx = 2.6f, sy = 1.15f, sz = 0.08f), blackMat, specular = 0.12f)
+                // Cozy bistro tables with ceramic cups & chairs
+                for (tz in floatArrayOf(-1.45f, 0.85f)) {
+                    shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(2.45f, 0.38f, tz, sx = 0.14f, sy = 0.74f, sz = 0.14f), blackMat, specular = 0.5f)
+                    shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(2.45f, 0.78f, tz, sx = 0.96f, sy = 0.07f, sz = 0.96f), woodLight, specular = 0.25f)
+                    shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(2.38f, 0.88f, tz + 0.08f, sx = 0.14f, sy = 0.12f, sz = 0.14f), whiteMat, specular = 0.55f)
+                    for (side in floatArrayOf(-0.68f, 0.68f)) {
+                        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(2.45f + side, 0.44f, tz, sx = 0.40f, sy = 0.07f, sz = 0.40f), accentCol, specular = 0.18f)
+                        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(2.45f + side + (if (side > 0f) 0.16f else -0.16f), 0.72f, tz, sx = 0.06f, sy = 0.50f, sz = 0.38f), woodDark, specular = 0.18f)
+                    }
+                }
+            }
+
+            InteriorKind.BOOKSTORE_PUBLISHER -> {
+                // Reception desk (-2.0, -1.95)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-2.05f, 0.48f, -1.95f, sx = 2.55f, sy = 0.96f, sz = 0.80f), woodDark, specular = 0.22f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(-1.45f, 1.14f, -1.95f, sx = 0.28f, sy = 0.24f, sz = 0.28f), warmBulb, specular = 0.5f, emission = 0.65f)
+                // Back wall tall bookcases filled with colorful books
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0.3f, 1.38f, -3.72f, sx = 4.6f, sy = 2.68f, sz = 0.64f), woodDark, specular = 0.16f)
+                val bookCols = listOf(
+                    floatArrayOf(0.68f, 0.20f, 0.22f, 1f),
+                    floatArrayOf(0.16f, 0.34f, 0.52f, 1f),
+                    floatArrayOf(0.20f, 0.48f, 0.34f, 1f),
+                    floatArrayOf(0.84f, 0.64f, 0.24f, 1f)
+                )
+                for (row in 0..2) {
+                    val sy = 0.68f + row * 0.72f
+                    for (slot in -4..4) {
+                        val bx = 0.3f + slot * 0.44f
+                        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(bx, sy, -3.50f, sx = 0.30f, sy = 0.42f, sz = 0.24f), bookCols[(slot + row + 8) % bookCols.size], specular = 0.2f)
+                    }
+                }
+                // Central hardcover exhibition display table (1.25, -0.1)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(1.25f, 0.42f, -0.10f, sx = 1.45f, sy = 0.80f, sz = 1.05f), woodLight, specular = 0.2f)
+                for (i in -1..1) {
+                    shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(1.25f + i * 0.42f, 0.88f, -0.10f, sx = 0.26f, sy = 0.08f, sz = 0.34f), bookCols[(i + 2) % bookCols.size], specular = 0.3f)
+                }
+            }
+
+            InteriorKind.GALLERY_MUSIC, InteriorKind.CIVIC_SERVICE -> {
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-1.95f, 0.50f, -1.95f, sx = 2.55f, sy = 1.0f, sz = 0.82f), woodLight, specular = 0.24f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-1.95f, 1.04f, -1.95f, sx = 2.65f, sy = 0.08f, sz = 0.90f), accentCol, specular = 0.42f)
+                // Central pedestal / bench
+                if (interior.kind == InteriorKind.GALLERY_MUSIC) {
+                    shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(1.45f, 0.54f, -0.20f, sx = 1.05f, sy = 1.08f, sz = 1.05f), whiteMat, specular = 0.38f)
+                    shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(1.45f, 1.32f, -0.20f, sx = 0.52f, sy = 0.52f, sz = 0.52f), goldMat, specular = 0.82f)
+                } else {
+                    shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(2.35f, 0.42f, 0.25f, sx = 0.95f, sy = 0.48f, sz = 1.25f), accentCol, specular = 0.20f)
+                }
+            }
+        }
+
+        // 5. Soft pulsing floor highlight ring at nearest station or interactive station spots
+        for (st in interior.stations) {
+            if (st.kind == InteriorStationKind.EXIT_DOOR) continue
+            val d = hypot(playerX - st.x, playerZ - st.z)
+            val isNear = d <= st.interactRadius
+            val ringEm = if (isNear) 0.45f + abs(sin(timeSec * 4.2f)) * 0.30f else 0.08f
+            val ringCol = if (isNear) goldMat else accentCol
+            shader.drawMesh(
+                meshes.ring, vpMatrix,
+                shader.buildModelMatrix(st.x, 0.045f, st.z, rotXDeg = 90f, sx = 0.72f, sy = 0.72f, sz = 0.10f),
+                ringCol, specular = 0.4f, emission = ringEm
+            )
         }
     }
 }

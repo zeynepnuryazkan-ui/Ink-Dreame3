@@ -3,6 +3,7 @@ package com.example.ui.gl
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import com.example.data.model.ActiveBuildingInterior
 import com.example.data.model.CameraMode
 import com.example.data.model.DistrictVenue
 import com.example.data.model.FerryDistrictSpot
@@ -10,6 +11,12 @@ import com.example.data.model.FerryResidentSnapshot
 import com.example.data.model.FerryRoute
 import com.example.data.model.FerrySeatArea
 import com.example.data.model.ForeignDistrictSpot
+import com.example.data.model.INTERIOR_MAX_X
+import com.example.data.model.INTERIOR_MAX_Z
+import com.example.data.model.INTERIOR_MIN_X
+import com.example.data.model.INTERIOR_MIN_Z
+import com.example.data.model.InteriorStation
+import com.example.data.model.InteriorStationKind
 import com.example.data.model.ferryDistrictResidentsAt
 import com.example.data.model.ferrySpotsForRoute
 import com.example.data.model.foreignDistrictResidentsAt
@@ -97,7 +104,10 @@ data class WorldRenderSnapshot(
     val trainPhase: TrainPhase? = null,
     val trainDiningServed: Boolean = false,
     val dockedForeignRoute: InternationalTrainRoute? = null,
-    val dockedFerryRoute: FerryRoute? = null
+    val dockedFerryRoute: FerryRoute? = null,
+    val activeInterior: ActiveBuildingInterior? = null,
+    val playerCarryingBag: Boolean = false,
+    val playerBagColorHex: String = "#D4882A"
 )
 
 enum class ForeignPlazaSpot {
@@ -118,6 +128,7 @@ sealed interface RayPickResult {
     data class PickedForeignVenueSpot(val spot: ForeignDistrictSpot) : RayPickResult
     data class PickedResident(val resident: FerryResidentSnapshot) : RayPickResult
     data class PickedShopkeeper(val shopkeeper: ShopkeeperSpec) : RayPickResult
+    data class PickedInteriorStation(val station: InteriorStation) : RayPickResult
     data object PickedPool : RayPickResult
     data class PickedGround(val x: Float, val z: Float) : RayPickResult
 }
@@ -156,6 +167,12 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
 
     override fun onDrawFrame(gl: GL10?) {
         val snap = snapshot ?: return
+        val interior = snap.activeInterior
+        if (interior != null) {
+            drawInteriorScene(snap, interior)
+            return
+        }
+
         val activeForeignEnv = when {
             snap.dockedForeignRoute != null -> snap.dockedForeignRoute
             snap.activeVehicleKind == VehicleKind.EXPRESS_TRAIN &&
@@ -529,15 +546,172 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 timeSec = snap.timeSec,
                 plumbobColorHex = snap.simMood.plumbobHex,
                 mood = snap.simMood,
-                isBathing = snap.isBathing
+                isBathing = snap.isBathing,
+                carryingShoppingBag = snap.playerCarryingBag && !inCarCabin,
+                shoppingBagHex = snap.playerBagColorHex
             )
         }
+    }
+
+    private fun drawInteriorScene(snap: WorldRenderSnapshot, interior: ActiveBuildingInterior) {
+        GLES20.glClearColor(0.16f, 0.14f, 0.12f, 1f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+
+        val targetX = snap.playerX * 0.45f
+        val targetY = 1.15f
+        val targetZ = snap.playerZ * 0.45f
+        val dist = (9.6f / snap.cameraZoom.coerceIn(0.65f, 1.85f)).coerceIn(5.4f, 13.8f)
+        val pitch = (0.62f + snap.cameraPitchOffset * 0.6f).coerceIn(0.42f, 1.05f)
+        val yaw = (snap.cameraYaw).coerceIn(-0.95f, 0.95f)
+        val horiz = dist * cos(pitch)
+        val camX = targetX + sin(yaw) * horiz
+        val camY = targetY + dist * sin(pitch)
+        val camZ = targetZ + cos(yaw) * horiz
+        camPos[0] = camX; camPos[1] = camY; camPos[2] = camZ
+
+        Matrix.setLookAtM(viewMatrix, 0, camX, camY, camZ, targetX, targetY, targetZ, 0f, 1f, 0f)
+        Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
+        Matrix.invertM(invVpMatrix, 0, vpMatrix, 0)
+
+        shader.use()
+        shader.setEnvironment(
+            sunDir = floatArrayOf(0.25f, 0.92f, 0.30f),
+            sunColor = floatArrayOf(1.00f, 0.93f, 0.80f),
+            skyColor = floatArrayOf(0.95f, 0.86f, 0.72f),
+            groundColor = floatArrayOf(0.46f, 0.38f, 0.30f),
+            camPos = camPos,
+            fogColor = floatArrayOf(0.16f, 0.14f, 0.12f),
+            fogStart = 24f,
+            fogEnd = 52f
+        )
+
+        // 1. Cutaway room architecture, shelves, counter, fridge & lamps
+        envRenderer.drawBuildingInterior(
+            vpMatrix = vpMatrix,
+            interior = interior,
+            playerX = snap.playerX,
+            playerZ = snap.playerZ,
+            timeSec = snap.timeSec
+        )
+
+        // 2. Indoor Shopkeeper behind counter
+        interior.shopkeeper?.let { keeper ->
+            val playerNear = hypot(snap.playerX + 2.1f, snap.playerZ + 1.3f) < 2.8f
+            val keeperAppear = SimAppearanceParams(
+                skinTone = keeper.skinTone,
+                hairStyle = keeper.hairStyle,
+                hairColor = keeper.hairColor,
+                eyeColor = "#3B2D22",
+                outfitStyle = keeper.outfitStyle,
+                outfitColor = keeper.outfitColor,
+                glassesOn = keeper.id == "keeper_moda" || keeper.id == "keeper_eminonu",
+                bodyHeight = 0.99f,
+                bodyBuild = 1.06f,
+                shoulderWidth = 1.02f,
+                faceRoundness = 1.05f,
+                genderFrame = keeper.genderFrame,
+                facialHair = keeper.facialHair
+            )
+            simRenderer.drawSim(
+                vpMatrix = vpMatrix,
+                x = -2.15f,
+                y = 0.04f,
+                z = -2.68f,
+                facingRad = 0f,
+                appearance = keeperAppear,
+                walkPhase = snap.timeSec * 1.4f,
+                isMoving = false,
+                isRunning = false,
+                isSeated = false,
+                isSleeping = false,
+                isTalking = playerNear,
+                timeSec = snap.timeSec,
+                plumbobColorHex = if (playerNear) "#D4882A" else null,
+                mood = SimMood.HAPPY,
+                apronColorHex = keeper.apronColorHex
+            )
+        }
+
+        // 3. One cozy indoor browsing customer adding life to the interior
+        val patronOffset = sin(snap.timeSec * 0.55f) * 0.45f
+        simRenderer.drawSim(
+            vpMatrix = vpMatrix,
+            x = -0.35f + patronOffset,
+            y = 0.04f,
+            z = -2.35f,
+            facingRad = 3.14f,
+            appearance = SimAppearanceParams(
+                skinTone = "#EAC4A6",
+                hairStyle = "WAVY",
+                hairColor = "#3E2723",
+                outfitStyle = "CARDIGAN",
+                outfitColor = "#2F6E7E"
+            ),
+            walkPhase = snap.timeSec * 2.1f,
+            isMoving = abs(cos(snap.timeSec * 0.55f)) > 0.35f,
+            isRunning = false,
+            isSeated = false,
+            isSleeping = false,
+            isTalking = false,
+            timeSec = snap.timeSec,
+            plumbobColorHex = null,
+            mood = SimMood.HAPPY,
+            carryingShoppingBag = true,
+            shoppingBagHex = "#2E8B57"
+        )
+
+        // 4. Active Player inside the building (carries shopping bag once bought!)
+        simRenderer.drawSim(
+            vpMatrix = vpMatrix,
+            x = snap.playerX,
+            y = 0.04f,
+            z = snap.playerZ,
+            facingRad = snap.playerFacing,
+            appearance = snap.profile.toAppearanceParams(),
+            walkPhase = snap.walkPhase,
+            isMoving = snap.isMoving,
+            isRunning = snap.isRunning,
+            isSeated = snap.isSeated,
+            isSleeping = false,
+            isTalking = false,
+            timeSec = snap.timeSec,
+            plumbobColorHex = snap.simMood.plumbobHex,
+            mood = snap.simMood,
+            isBathing = false,
+            carryingShoppingBag = snap.playerCarryingBag,
+            shoppingBagHex = snap.playerBagColorHex
+        )
     }
 
     fun pickWorldTarget(screenX: Float, screenY: Float): RayPickResult? {
         val snap = snapshot ?: return null
         val inv = invVpMatrix.copyOf()
         val ray = GlMath.unprojectRay(screenX, screenY, viewW, viewH, inv) ?: return null
+
+        // Indoor walkable interior picking: shopkeeper -> interactive stations -> indoor floor walk
+        val activeInterior = snap.activeInterior
+        if (activeInterior != null) {
+            activeInterior.shopkeeper?.let { keeper ->
+                val kt = GlMath.rayIntersectBox(ray, -2.75f, 0f, -3.25f, -1.55f, 2.05f, -2.05f)
+                if (kt != null) return RayPickResult.PickedShopkeeper(keeper)
+            }
+            var bestStT = Float.MAX_VALUE
+            var bestSt: InteriorStation? = null
+            for (st in activeInterior.stations) {
+                val r = if (st.kind == InteriorStationKind.EXIT_DOOR) 0.95f else 0.92f
+                val t = GlMath.rayIntersectBox(ray, st.x - r, 0f, st.z - r, st.x + r, 2.1f, st.z + r)
+                if (t != null && t < bestStT) {
+                    bestStT = t
+                    bestSt = st
+                }
+            }
+            if (bestSt != null) return RayPickResult.PickedInteriorStation(bestSt)
+            val ground = GlMath.rayIntersectGround(ray, 0.04f) ?: return null
+            return RayPickResult.PickedGround(
+                ground.first.coerceIn(INTERIOR_MIN_X, INTERIOR_MAX_X),
+                ground.second.coerceIn(INTERIOR_MIN_Z, INTERIOR_MAX_Z)
+            )
+        }
 
         // In Build Mode: ray-pick standing 3D wall segments AND furniture by closest ray distance, then fallback to floor grid edges/tiles
         if (snap.isBuildMode) {

@@ -105,6 +105,7 @@ import com.example.data.model.SpecialDayTheme
 import com.example.data.model.TrainCarArea
 import com.example.data.model.computeSimMood
 import com.example.data.model.computeWritingMoodBonus
+import com.example.data.model.isInsideHouse
 import com.example.ui.gl.SimsGLSurfaceView
 import com.example.ui.gl.WorldRenderSnapshot
 import androidx.compose.material.icons.rounded.LocalTaxi
@@ -115,10 +116,12 @@ import com.example.ui.hud.SimsBottomControlBar
 import com.example.ui.hud.SimsDrawerPanel
 import com.example.ui.hud.VehicleProximityPill
 import com.example.ui.panels.BuildBuyDock
+import com.example.ui.panels.CarriedBagHudPill
 import com.example.ui.panels.CinemaSheet
 import com.example.ui.panels.CourthouseSheet
 import com.example.ui.panels.DockedFerryDistrictHud
 import com.example.ui.panels.DockedForeignPlazaHud
+import com.example.ui.panels.DockedInteriorHud
 import com.example.ui.panels.FerryVenuePromptPill
 import com.example.ui.panels.FerryVenueSheet
 import com.example.ui.panels.ForeignPublisherSheet
@@ -232,6 +235,13 @@ fun GameWorldScreen(
     val claimedShopkeeperTreats by viewModel.claimedShopkeeperTreats.collectAsStateWithLifecycle()
     val activeWorkShiftEvent by viewModel.activeWorkShiftEvent.collectAsStateWithLifecycle()
     val workStreak by viewModel.workStreak.collectAsStateWithLifecycle()
+    val activeInterior by viewModel.activeInterior.collectAsStateWithLifecycle()
+    val nearbyInteriorStation by viewModel.nearbyInteriorStation.collectAsStateWithLifecycle()
+    val playerCarryingBag by viewModel.playerCarryingBag.collectAsStateWithLifecycle()
+    val playerBagColorHex by viewModel.playerBagColorHex.collectAsStateWithLifecycle()
+    val cartQuantities by viewModel.cartQuantities.collectAsStateWithLifecycle()
+    val shopPurchasedToday by viewModel.shopPurchasedToday.collectAsStateWithLifecycle()
+    val lastShoppingReceipt by viewModel.lastShoppingReceipt.collectAsStateWithLifecycle()
     val vehiclePrompt by viewModel.vehiclePrompt.collectAsStateWithLifecycle()
     val courthouseSession by viewModel.courthouseSession.collectAsStateWithLifecycle()
     val visualNovelState by viewModel.visualNovelState.collectAsStateWithLifecycle()
@@ -292,7 +302,10 @@ fun GameWorldScreen(
         trainPhase = activeVehicleSession?.trainPhase,
         trainDiningServed = activeVehicleSession?.diningCarEnjoyed == true,
         dockedForeignRoute = dockedForeignRoute,
-        dockedFerryRoute = dockedFerryRoute
+        dockedFerryRoute = dockedFerryRoute,
+        activeInterior = activeInterior,
+        playerCarryingBag = playerCarryingBag,
+        playerBagColorHex = playerBagColorHex
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -749,23 +762,33 @@ fun GameWorldScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (activeDrawer == HudDrawerTab.NONE) {
-                        dockedForeignRoute?.let { foreignRoute ->
-                            DockedForeignPlazaHud(
-                                route = foreignRoute,
-                                onExplore = { viewModel.exploreForeignCityLandmark(foreignRoute) },
-                                onWriteCafe = { viewModel.writeAtForeignCityCafe(foreignRoute) },
-                                onOpenPublisher = viewModel::openForeignPublisherPanel,
-                                onBoardReturnTrain = { viewModel.reboardTrainForReturn(foreignRoute) }
+                        val currentInterior = activeInterior
+                        if (currentInterior != null) {
+                            DockedInteriorHud(
+                                interior = currentInterior,
+                                nearestStation = nearbyInteriorStation,
+                                onInteractStation = viewModel::interactWithInteriorStation,
+                                onExitInterior = viewModel::exitBuildingInterior
                             )
-                        }
-                        dockedFerryRoute?.let { ferryRoute ->
-                            DockedFerryDistrictHud(
-                                route = ferryRoute,
-                                onExplore = { viewModel.exploreRemoteFerryLandmark(ferryRoute) },
-                                onWriteCafe = { viewModel.writeAtRemoteFerryCafe(ferryRoute) },
-                                onOpenPublisher = { viewModel.openRemoteFerryPublisher(ferryRoute) },
-                                onBoardReturnFerry = { viewModel.reboardFerryForReturn(ferryRoute) }
-                            )
+                        } else {
+                            dockedForeignRoute?.let { foreignRoute ->
+                                DockedForeignPlazaHud(
+                                    route = foreignRoute,
+                                    onExplore = { viewModel.exploreForeignCityLandmark(foreignRoute) },
+                                    onWriteCafe = { viewModel.writeAtForeignCityCafe(foreignRoute) },
+                                    onOpenPublisher = viewModel::openForeignPublisherPanel,
+                                    onBoardReturnTrain = { viewModel.reboardTrainForReturn(foreignRoute) }
+                                )
+                            }
+                            dockedFerryRoute?.let { ferryRoute ->
+                                DockedFerryDistrictHud(
+                                    route = ferryRoute,
+                                    onExplore = { viewModel.exploreRemoteFerryLandmark(ferryRoute) },
+                                    onWriteCafe = { viewModel.writeAtRemoteFerryCafe(ferryRoute) },
+                                    onOpenPublisher = { viewModel.openRemoteFerryPublisher(ferryRoute) },
+                                    onBoardReturnFerry = { viewModel.reboardFerryForReturn(ferryRoute) }
+                                )
+                            }
                         }
                         Row(
                             modifier = Modifier
@@ -779,6 +802,12 @@ fun GameWorldScreen(
                                 horizontalAlignment = Alignment.End,
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                if (playerCarryingBag && currentInterior == null && dockedFerryRoute == null && dockedForeignRoute == null) {
+                                    CarriedBagHudPill(
+                                        isNearHome = isInsideHouse(playerX, playerZ),
+                                        onStoreAtHome = viewModel::storeCarriedBagAtHome
+                                    )
+                                }
                                 nearbyFerrySpot?.let { nearSpot ->
                                     FerryVenuePromptPill(
                                         spot = nearSpot,
@@ -898,7 +927,8 @@ fun GameWorldScreen(
                     discovered = venueSpot.id in discoveredFerrySpots,
                     onClose = viewModel::closeFerrySpotSheet,
                     onPrimaryAction = { viewModel.performFerrySpotAction(venueSpot, secondary = false) },
-                    onSecondaryAction = { viewModel.performFerrySpotAction(venueSpot, secondary = true) }
+                    onSecondaryAction = { viewModel.performFerrySpotAction(venueSpot, secondary = true) },
+                    onEnterInterior = { viewModel.enterFerrySpotInterior(venueSpot) }
                 )
             }
 
@@ -909,7 +939,8 @@ fun GameWorldScreen(
                     discovered = foreignSpot.id in discoveredForeignSpots,
                     onClose = viewModel::closeForeignSpotSheet,
                     onPrimaryAction = { viewModel.performForeignSpotAction(foreignSpot, secondary = false) },
-                    onSecondaryAction = { viewModel.performForeignSpotAction(foreignSpot, secondary = true) }
+                    onSecondaryAction = { viewModel.performForeignSpotAction(foreignSpot, secondary = true) },
+                    onEnterInterior = { viewModel.enterForeignSpotInterior(foreignSpot) }
                 )
             }
 
@@ -919,10 +950,16 @@ fun GameWorldScreen(
                     shop = shop,
                     playerMoney = profile.money,
                     loyaltyPoints = loyalty,
+                    minuteOfDay = simMinuteOfDay,
+                    purchasedTodayCounts = shopPurchasedToday[shop.shopId].orEmpty(),
+                    cartQuantities = cartQuantities,
+                    lastReceipt = lastShoppingReceipt,
                     onClose = viewModel::closeBakkalShop,
                     onBuyConsume = { product -> viewModel.buyShopProduct(product, consumeNow = true) },
-                    onBuyToBag = { product -> viewModel.buyShopProduct(product, consumeNow = false) },
-                    onBuyVeresiye = { product -> viewModel.buyShopProductOnVeresiye(product) }
+                    onAddToCart = viewModel::addToCart,
+                    onRemoveFromCart = viewModel::removeFromCart,
+                    onCheckoutCart = viewModel::checkoutCart,
+                    onClearReceipt = viewModel::clearShoppingReceipt
                 )
             }
 

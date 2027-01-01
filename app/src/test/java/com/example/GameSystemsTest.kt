@@ -632,4 +632,72 @@ class GameSystemsTest {
         assertEquals(0L, fixed.overdueRent)
         assertTrue(fixed.satisfaction > worn.satisfaction)
     }
+
+    @Test
+    fun `walkable building interiors and shopping cart pricing validate cleanly`() {
+        val modaBakkal = com.example.data.model.buildInteriorForModaVenue(
+            com.example.data.model.DistrictVenue.BAKKAL,
+            returnX = 9.8f, returnZ = 20.3f, returnFacing = 0f
+        )
+        assertEquals(com.example.data.model.InteriorKind.BAKKAL, modaBakkal.kind)
+        assertEquals("keeper_moda", modaBakkal.shopkeeper?.id)
+        assertTrue(modaBakkal.stations.any { it.kind == com.example.data.model.InteriorStationKind.EXIT_DOOR })
+        assertTrue(modaBakkal.stations.any { it.kind == com.example.data.model.InteriorStationKind.COUNTER })
+
+        // Spawn position must be clear of colliders and inside interior walk bounds
+        val (sx, sz) = com.example.data.model.clampAndResolveInteriorWalk(
+            modaBakkal,
+            com.example.data.model.INTERIOR_SPAWN_X,
+            com.example.data.model.INTERIOR_SPAWN_Z,
+            com.example.data.model.INTERIOR_SPAWN_X,
+            com.example.data.model.INTERIOR_SPAWN_Z
+        )
+        assertEquals(com.example.data.model.INTERIOR_SPAWN_X, sx, 0.01f)
+        assertEquals(com.example.data.model.INTERIOR_SPAWN_Z, sz, 0.01f)
+
+        // Walking far outside room clamps smoothly inside wall bounds
+        val (clampedX, clampedZ) = com.example.data.model.clampAndResolveInteriorWalk(modaBakkal, 0f, 0f, 25f, -25f)
+        assertTrue(clampedX <= com.example.data.model.INTERIOR_MAX_X)
+        assertTrue(clampedZ >= com.example.data.model.INTERIOR_MIN_Z)
+
+        // Ferry & Foreign shops build matching interiors cleanly
+        val karakoyBakkal = com.example.data.model.ferrySpotsForRoute(com.example.data.model.FerryRoute.KARAKOY)
+            .first { it.category == com.example.data.model.FerrySpotCategory.GROCERY }
+        val ferryInterior = com.example.data.model.buildInteriorForFerrySpot(karakoyBakkal, karakoyBakkal.doorX, karakoyBakkal.doorZ, 0f)
+        assertEquals(com.example.data.model.InteriorKind.BAKKAL, ferryInterior.kind)
+        assertEquals("keeper_karakoy", ferryInterior.shopkeeper?.id)
+
+        val parisBakery = com.example.data.model.foreignSpotsForRoute(com.example.data.model.InternationalTrainRoute.PARIS_MILAN)
+            .first { it.category == com.example.data.model.FerrySpotCategory.BAKERY }
+        val foreignInterior = com.example.data.model.buildInteriorForForeignSpot(parisBakery, parisBakery.doorX, parisBakery.doorZ, 0f)
+        assertEquals(com.example.data.model.InteriorKind.CAFE_BAKERY, foreignInterior.kind)
+        assertEquals("keeper_paris", foreignInterior.shopkeeper?.id)
+
+        // Realistic shopping cart pricing: loyalty + evening freshness discounts + daily stock bounds
+        val products = com.example.data.model.modaBakkalProducts()
+        val bread = products.first { it.icon == com.example.data.model.ShopProductIcon.BREAD }
+        val tea = products.first { it.icon == com.example.data.model.ShopProductIcon.TEA }
+        assertTrue(com.example.data.model.dailyStockLimitForProduct(bread, "moda_bakkal") in 2..8)
+
+        assertFalse(com.example.data.model.isEveningFreshnessDiscount(12 * 60))
+        assertTrue(com.example.data.model.isEveningFreshnessDiscount(20 * 60))
+
+        val daySummary = com.example.data.model.computeCartPricing(
+            cart = listOf(com.example.data.model.CartLineItem(bread, 2), com.example.data.model.CartLineItem(tea, 1)),
+            loyaltyDiscountPct = 10,
+            minuteOfDay = 12 * 60
+        )
+        assertEquals(3, daySummary.itemCount)
+        assertFalse(daySummary.eveningDiscountActive)
+        assertTrue(daySummary.loyaltyDiscountAmount > 0L)
+
+        val nightSummary = com.example.data.model.computeCartPricing(
+            cart = listOf(com.example.data.model.CartLineItem(bread, 2), com.example.data.model.CartLineItem(tea, 1)),
+            loyaltyDiscountPct = 10,
+            minuteOfDay = 20 * 60
+        )
+        assertTrue(nightSummary.eveningDiscountActive)
+        assertTrue(nightSummary.eveningDiscountAmount > 0L)
+        assertTrue(nightSummary.totalToPay < daySummary.totalToPay)
+    }
 }

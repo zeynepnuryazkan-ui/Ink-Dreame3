@@ -25,17 +25,22 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BakeryDining
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.EmojiNature
 import androidx.compose.material.icons.rounded.Fastfood
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.LocalCafe
 import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.ShoppingBasket
 import androidx.compose.material.icons.rounded.Star
@@ -43,6 +48,9 @@ import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.WavingHand
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -51,24 +59,35 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.ActiveBakkalShop
+import com.example.data.model.CartLineItem
+import com.example.data.model.CheckoutPaymentMethod
 import com.example.data.model.FerryResidentSnapshot
 import com.example.data.model.NpcShopState
 import com.example.data.model.ShopProduct
 import com.example.data.model.ShopProductIcon
 import com.example.data.model.ShopkeeperSpec
-import com.example.data.model.discountedShopPrice
+import com.example.data.model.ShoppingReceipt
+import com.example.data.model.computeCartPricing
+import com.example.data.model.dailyStockLimitForProduct
+import com.example.data.model.effectiveUnitShopPrice
+import com.example.data.model.isEveningFreshnessDiscount
 import com.example.data.model.nextLoyaltyThreshold
 import com.example.data.model.shopkeeperLoyaltyTier
 import com.example.ui.theme.BrassGold
@@ -90,21 +109,39 @@ fun BakkalShopSheet(
     shop: ActiveBakkalShop,
     playerMoney: Long,
     loyaltyPoints: Int = 0,
+    minuteOfDay: Int = 600,
+    purchasedTodayCounts: Map<String, Int> = emptyMap(),
+    cartQuantities: Map<String, Int> = emptyMap(),
+    lastReceipt: ShoppingReceipt? = null,
     onClose: () -> Unit,
     onBuyConsume: (ShopProduct) -> Unit,
-    onBuyToBag: (ShopProduct) -> Unit,
-    onBuyVeresiye: ((ShopProduct) -> Unit)? = null
+    onAddToCart: (ShopProduct) -> Unit,
+    onRemoveFromCart: (ShopProduct) -> Unit,
+    onCheckoutCart: (CheckoutPaymentMethod) -> Unit,
+    onClearReceipt: () -> Unit = {}
 ) {
     BackHandler { onClose() }
     val tier = shopkeeperLoyaltyTier(loyaltyPoints)
     val discountPct = tier.discountPct
     val keeper = shop.shopkeeper
-    val veresiyeUnlocked = keeper != null && loyaltyPoints >= 3 && onBuyVeresiye != null
+    val veresiyeUnlocked = keeper != null && loyaltyPoints >= 3
+    val eveningActive = isEveningFreshnessDiscount(minuteOfDay)
+    var selectedPayment by remember(veresiyeUnlocked) { mutableStateOf(CheckoutPaymentMethod.CASH) }
+
+    val cartItems = remember(shop.products, cartQuantities) {
+        shop.products.mapNotNull { prod ->
+            val q = cartQuantities[prod.id] ?: 0
+            if (q > 0) CartLineItem(prod, q) else null
+        }
+    }
+    val cartSummary = remember(cartItems, discountPct, minuteOfDay) {
+        computeCartPricing(cartItems, discountPct, minuteOfDay)
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.52f))
+            .background(Color.Black.copy(alpha = 0.54f))
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars),
         contentAlignment = Alignment.BottomCenter
@@ -117,7 +154,7 @@ fun BakkalShopSheet(
             modifier = Modifier
                 .widthIn(max = 600.dp)
                 .fillMaxWidth()
-                .heightIn(max = 640.dp)
+                .heightIn(max = 690.dp)
                 .testTag("bakkal_shop_sheet_${shop.shopId}")
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -138,7 +175,7 @@ fun BakkalShopSheet(
                             .background(BakkalEmerald)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ShoppingBasket,
+                            imageVector = if (lastReceipt != null) Icons.Rounded.ReceiptLong else Icons.Rounded.ShoppingBasket,
                             contentDescription = shop.title,
                             tint = SurfaceWhite,
                             modifier = Modifier.size(26.dp)
@@ -175,12 +212,22 @@ fun BakkalShopSheet(
                     }
                 }
 
-                // Loyalty & Balance Strip
+                // Printed Receipt Screen if checkout just completed
+                if (lastReceipt != null) {
+                    ShoppingReceiptCard(
+                        receipt = lastReceipt,
+                        onContinueShopping = onClearReceipt,
+                        onCarryOut = onClose
+                    )
+                    return@Column
+                }
+
+                // Loyalty, Evening Freshness & Balance Strip
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(ParchmentWarm)
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -196,7 +243,7 @@ fun BakkalShopSheet(
                                 border = BorderStroke(1.dp, if (discountPct > 0) BakkalEmerald else ParchmentBorder)
                             ) {
                                 Text(
-                                    text = if (discountPct > 0) "${tier.label} · %$discountPct indirim" else tier.label,
+                                    text = if (discountPct > 0) "${tier.label} · %$discountPct" else tier.label,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (discountPct > 0) BakkalEmerald else InkNavy,
@@ -205,14 +252,22 @@ fun BakkalShopSheet(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        } else {
-                            Text(
-                                text = shop.subtitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = InkMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        }
+                        if (eveningActive) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = BakkalGoldBag.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, BakkalGoldBag)
+                            ) {
+                                Text(
+                                    text = "Akşam Tazelik -%15",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkNavyDeep,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                     Surface(
@@ -230,43 +285,308 @@ fun BakkalShopSheet(
                     }
                 }
 
-                if (veresiyeUnlocked) {
-                    Surface(
-                        color = BakkalGoldBag.copy(alpha = 0.13f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "${keeper!!.name}: “Bakiyen yetmezse müdavim veresiyesi deftere yazılır evladım!”",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = InkNavyDeep,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(shop.products, key = { it.id }) { product ->
+                        val maxStock = dailyStockLimitForProduct(product, shop.shopId)
+                        val boughtToday = purchasedTodayCounts[product.id] ?: 0
+                        val inCart = cartQuantities[product.id] ?: 0
+                        val remainingStock = (maxStock - boughtToday - inCart).coerceAtLeast(0)
+                        val effectivePrice = effectiveUnitShopPrice(
+                            basePrice = product.price,
+                            loyaltyDiscountPct = discountPct,
+                            minuteOfDay = minuteOfDay,
+                            productIcon = product.icon
+                        )
+                        val canAffordSingle = playerMoney >= effectivePrice
+                        BakkalProductCard(
+                            product = product,
+                            effectivePrice = effectivePrice,
+                            originalPrice = product.price,
+                            remainingStock = remainingStock,
+                            cartQty = inCart,
+                            canAfford = canAffordSingle,
+                            onBuyConsume = { onBuyConsume(product) },
+                            onAddToCart = { onAddToCart(product) },
+                            onRemoveFromCart = { onRemoveFromCart(product) }
                         )
                     }
                 }
 
-                LazyColumn(
+                // Cart Checkout Footer
+                if (cartSummary.itemCount > 0) {
+                    Surface(
+                        color = SurfaceWhite,
+                        border = BorderStroke(1.2.dp, BrassGold),
+                        shadowElevation = 10.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Sepet (${cartSummary.itemCount} ürün)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkNavy
+                                )
+                                val savedTotal = cartSummary.loyaltyDiscountAmount + cartSummary.eveningDiscountAmount
+                                Text(
+                                    text = if (savedTotal > 0) {
+                                        "Toplam: ${cartSummary.totalToPay} ₺ (-$savedTotal ₺ indirim)"
+                                    } else {
+                                        "Toplam: ${cartSummary.totalToPay} ₺"
+                                    },
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BakkalEmerald
+                                )
+                            }
+
+                            // Payment method chips
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val options = buildList {
+                                    add(CheckoutPaymentMethod.CASH)
+                                    add(CheckoutPaymentMethod.CARD)
+                                    if (veresiyeUnlocked) add(CheckoutPaymentMethod.VERESIYE)
+                                }
+                                options.forEach { method ->
+                                    val icon = when (method) {
+                                        CheckoutPaymentMethod.CASH -> Icons.Rounded.Payments
+                                        CheckoutPaymentMethod.CARD -> Icons.Rounded.CreditCard
+                                        CheckoutPaymentMethod.VERESIYE -> Icons.Rounded.ReceiptLong
+                                    }
+                                    FilterChip(
+                                        selected = selectedPayment == method,
+                                        onClick = { selectedPayment = method },
+                                        leadingIcon = {
+                                            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = {
+                                            Text(method.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = InkNavy,
+                                            selectedLabelColor = ParchmentLight,
+                                            selectedLeadingIconColor = BrassGold
+                                        ),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("payment_method_${method.name.lowercase()}")
+                                    )
+                                }
+                            }
+
+                            val canCheckout = when (selectedPayment) {
+                                CheckoutPaymentMethod.VERESIYE -> veresiyeUnlocked && cartSummary.totalToPay <= 180L
+                                else -> playerMoney >= cartSummary.totalToPay
+                            }
+                            Button(
+                                onClick = { onCheckoutCart(selectedPayment) },
+                                enabled = canCheckout,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (selectedPayment == CheckoutPaymentMethod.VERESIYE) BakkalGoldBag else BakkalEmerald,
+                                    contentColor = SurfaceWhite
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("bakkal_checkout_cart_button")
+                            ) {
+                                Icon(Icons.Rounded.ShoppingBag, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.size(8.dp))
+                                val actionTitle = when {
+                                    selectedPayment == CheckoutPaymentMethod.VERESIYE && cartSummary.totalToPay > 180L ->
+                                        "Veresiye limiti 180 ₺ (${cartSummary.totalToPay} ₺)"
+                                    selectedPayment == CheckoutPaymentMethod.VERESIYE ->
+                                        "Veresiye Defterine Yaz & Poşetle (${cartSummary.totalToPay} ₺)"
+                                    !canCheckout ->
+                                        "Yetersiz Bakiye (${cartSummary.totalToPay} ₺)"
+                                    else ->
+                                        "${selectedPayment.label} Öde & Poşetle (${cartSummary.totalToPay} ₺)"
+                                }
+                                Text(text = actionTitle, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShoppingReceiptCard(
+    receipt: ShoppingReceipt,
+    onContinueShopping: () -> Unit,
+    onCarryOut: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(18.dp)
+            .testTag("shopping_receipt_card"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xFFFFFCF3),
+            border = BorderStroke(1.2.dp, ParchmentBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    items(shop.products, key = { it.id }) { product ->
-                        val effectivePrice = discountedShopPrice(product.price, discountPct)
-                        val canAfford = playerMoney >= effectivePrice
-                        val allowVeresiye = !canAfford && veresiyeUnlocked && effectivePrice <= 80L
-                        BakkalProductCard(
-                            product = product,
-                            effectivePrice = effectivePrice,
-                            discountPct = discountPct,
-                            canAfford = canAfford,
-                            allowVeresiye = allowVeresiye,
-                            onBuyConsume = { onBuyConsume(product) },
-                            onBuyToBag = { onBuyToBag(product) },
-                            onBuyVeresiye = { onBuyVeresiye?.invoke(product) }
+                    Text(
+                        text = receipt.shopTitle.uppercase(),
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = InkNavy
+                    )
+                    Text(
+                        text = receipt.timestampLabel,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = InkMuted
+                    )
+                }
+                if (receipt.shopkeeperName != null) {
+                    Text(
+                        text = "Kasiyer: ${receipt.shopkeeperName} · Fiş #${receipt.receiptId}",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = InkMuted
+                    )
+                }
+                HorizontalDivider(color = ParchmentBorder)
+                receipt.items.forEach { line ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "${line.quantity}x ${line.product.title}",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            color = InkNavyDeep,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${line.product.price * line.quantity} ₺",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = InkNavy
                         )
                     }
-                    item { Spacer(modifier = Modifier.height(6.dp)) }
                 }
+                HorizontalDivider(color = ParchmentBorder)
+                if (receipt.totalDiscount > 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (receipt.eveningDiscountApplied) "Müdavim + Akşam İnd." else "Müdavim İndirimi",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = BakkalEmerald
+                        )
+                        Text(
+                            text = "-${receipt.totalDiscount} ₺",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = BakkalEmerald
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "TOPLAM (${receipt.paymentMethod.label})",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = InkNavy
+                    )
+                    Text(
+                        text = "${receipt.totalPaid} ₺",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = InkNavy
+                    )
+                }
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = BakkalEmerald.copy(alpha = 0.12f),
+            border = BorderStroke(1.dp, BakkalEmerald.copy(alpha = 0.4f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "Poşetin hazırlandı! Karakterin şimdi elinde poşetle yürüyebilir; evde dolaba koyduğunda +Huzur kazanırsın.",
+                fontSize = 12.sp,
+                color = InkNavyDeep,
+                modifier = Modifier.padding(12.dp)
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedButton(
+                onClick = onContinueShopping,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.2.dp, InkNavy),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("receipt_continue_shopping")
+            ) {
+                Text("Başka Ürün Al", fontWeight = FontWeight.SemiBold, color = InkNavy)
+            }
+            Button(
+                onClick = onCarryOut,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = BakkalEmerald, contentColor = SurfaceWhite),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("receipt_carry_bag_done")
+            ) {
+                Text("Poşeti Al", fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -276,12 +596,13 @@ fun BakkalShopSheet(
 private fun BakkalProductCard(
     product: ShopProduct,
     effectivePrice: Long,
-    discountPct: Int,
+    originalPrice: Long,
+    remainingStock: Int,
+    cartQty: Int,
     canAfford: Boolean,
-    allowVeresiye: Boolean,
     onBuyConsume: () -> Unit,
-    onBuyToBag: () -> Unit,
-    onBuyVeresiye: () -> Unit
+    onAddToCart: () -> Unit,
+    onRemoveFromCart: () -> Unit
 ) {
     val hasConsumeEffect = product.hungerGain > 0 || product.energyGain > 0 || product.funGain > 0 || product.inspirationGain > 0
     val iconColor = if (product.icon == ShopProductIcon.SPECIALTY) BrassGold else BakkalEmerald
@@ -289,7 +610,7 @@ private fun BakkalProductCard(
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = SurfaceWhite,
-        border = BorderStroke(1.dp, ParchmentBorder),
+        border = BorderStroke(1.dp, if (cartQty > 0) BakkalEmerald else ParchmentBorder),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("bakkal_product_${product.id}")
@@ -335,30 +656,38 @@ private fun BakkalProductCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = ParchmentWarm,
-                    border = BorderStroke(1.dp, ParchmentBorder)
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ParchmentWarm,
+                        border = BorderStroke(1.dp, ParchmentBorder)
                     ) {
-                        if (discountPct > 0 && effectivePrice < product.price) {
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        ) {
+                            if (effectivePrice < originalPrice) {
+                                Text(
+                                    text = "$originalPrice ₺",
+                                    fontSize = 10.sp,
+                                    color = InkMuted,
+                                    textDecoration = TextDecoration.LineThrough
+                                )
+                            }
                             Text(
-                                text = "${product.price} ₺",
-                                fontSize = 10.sp,
-                                color = InkMuted,
-                                textDecoration = TextDecoration.LineThrough
+                                text = "$effectivePrice ₺",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (effectivePrice < originalPrice) BakkalEmerald else InkNavyDeep
                             )
                         }
-                        Text(
-                            text = "$effectivePrice ₺",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (discountPct > 0) BakkalEmerald else InkNavyDeep
-                        )
                     }
+                    Text(
+                        text = if (remainingStock > 0) "Stok: $remainingStock" else "Tükendi",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (remainingStock > 0) InkMuted else Color(0xFFA84A35)
+                    )
                 }
             }
 
@@ -375,69 +704,71 @@ private fun BakkalProductCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (allowVeresiye) {
-                    Button(
-                        onClick = onBuyVeresiye,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = BakkalGoldBag,
-                            contentColor = SurfaceWhite
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("bakkal_buy_veresiye_${product.id}")
-                    ) {
-                        Text(
-                            text = "Veresiye Al (Deftere Yaz)",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                } else {
-                    if (hasConsumeEffect) {
-                        Button(
-                            onClick = onBuyConsume,
-                            enabled = canAfford,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = BakkalEmerald,
-                                contentColor = SurfaceWhite
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("bakkal_buy_consume_${product.id}")
-                        ) {
-                            Text(
-                                text = "Al & Tüket",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+                if (hasConsumeEffect) {
                     OutlinedButton(
-                        onClick = onBuyToBag,
-                        enabled = canAfford,
+                        onClick = onBuyConsume,
+                        enabled = canAfford && (remainingStock > 0 || cartQty > 0),
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.2.dp, if (canAfford) InkNavy else ParchmentBorder),
+                        border = BorderStroke(1.2.dp, if (canAfford) BakkalEmerald else ParchmentBorder),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
-                            .testTag("bakkal_buy_bag_${product.id}")
+                            .testTag("bakkal_buy_consume_${product.id}")
                     ) {
                         Text(
-                            text = "Çantaya Al",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (canAfford) InkNavy else InkMuted,
+                            text = "Hemen Tüket",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (canAfford) BakkalEmerald else InkMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                }
+
+                // Cart Quantity Stepper
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (cartQty > 0) BakkalEmerald.copy(alpha = 0.12f) else ParchmentWarm,
+                    border = BorderStroke(1.dp, if (cartQty > 0) BakkalEmerald else ParchmentBorder),
+                    modifier = if (hasConsumeEffect) Modifier else Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        IconButton(
+                            onClick = onRemoveFromCart,
+                            enabled = cartQty > 0,
+                            modifier = Modifier.testTag("bakkal_cart_remove_${product.id}")
+                        ) {
+                            Icon(
+                                Icons.Rounded.Remove,
+                                contentDescription = "${product.title} sepetten azalt",
+                                tint = if (cartQty > 0) InkNavy else InkMuted
+                            )
+                        }
+                        Text(
+                            text = if (cartQty > 0) "$cartQty Sepette" else "Sepete Ekle",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (cartQty > 0) BakkalEmerald else InkNavy,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                        IconButton(
+                            onClick = onAddToCart,
+                            enabled = remainingStock > 0,
+                            modifier = Modifier.testTag("bakkal_cart_add_${product.id}")
+                        ) {
+                            Icon(
+                                Icons.Rounded.Add,
+                                contentDescription = "${product.title} sepete ekle",
+                                tint = if (remainingStock > 0) BakkalEmerald else InkMuted
+                            )
+                        }
                     }
                 }
             }

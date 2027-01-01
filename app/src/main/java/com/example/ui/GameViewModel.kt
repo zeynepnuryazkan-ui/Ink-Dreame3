@@ -123,6 +123,29 @@ import com.example.data.model.NeighborhoodGig
 import com.example.data.model.TenantLeaseState
 import com.example.data.model.TenantProfile
 import com.example.data.model.WORK_SHIFT_EVENTS
+import com.example.data.model.ActiveBuildingInterior
+import com.example.data.model.CartLineItem
+import com.example.data.model.CheckoutPaymentMethod
+import com.example.data.model.INTERIOR_MAX_X
+import com.example.data.model.INTERIOR_MAX_Z
+import com.example.data.model.INTERIOR_MIN_X
+import com.example.data.model.INTERIOR_MIN_Z
+import com.example.data.model.INTERIOR_SPAWN_X
+import com.example.data.model.INTERIOR_SPAWN_Z
+import com.example.data.model.InteriorKind
+import com.example.data.model.InteriorStation
+import com.example.data.model.InteriorStationKind
+import com.example.data.model.ShoppingReceipt
+import com.example.data.model.buildInteriorForFerrySpot
+import com.example.data.model.buildInteriorForForeignSpot
+import com.example.data.model.buildInteriorForModaVenue
+import com.example.data.model.canEnterModaVenueInterior
+import com.example.data.model.clampAndResolveInteriorWalk
+import com.example.data.model.computeCartPricing
+import com.example.data.model.dailyStockLimitForProduct
+import com.example.data.model.effectiveUnitShopPrice
+import com.example.data.model.findNearestInteriorStation
+import com.example.data.model.isEveningFreshnessDiscount
 import com.example.data.model.WorkShiftEvent
 import com.example.data.model.advanceTenantLeaseCycle
 import com.example.data.model.applyMaintenanceToLease
@@ -714,6 +737,30 @@ class GameViewModel(
     private var shiftEventShownThisShift = false
     private var billCycleNumber = 1
 
+    private val _activeInterior = MutableStateFlow<ActiveBuildingInterior?>(null)
+    val activeInterior = _activeInterior.asStateFlow()
+
+    private val _nearbyInteriorStation = MutableStateFlow<InteriorStation?>(null)
+    val nearbyInteriorStation = _nearbyInteriorStation.asStateFlow()
+
+    private val _playerCarryingBag = MutableStateFlow(false)
+    val playerCarryingBag = _playerCarryingBag.asStateFlow()
+
+    private val _playerBagColorHex = MutableStateFlow("#D4882A")
+    val playerBagColorHex = _playerBagColorHex.asStateFlow()
+
+    private val _cartQuantities = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val cartQuantities = _cartQuantities.asStateFlow()
+
+    private val _shopPurchasedToday = MutableStateFlow<Map<String, Map<String, Int>>>(emptyMap())
+    val shopPurchasedToday = _shopPurchasedToday.asStateFlow()
+
+    private val _lastShoppingReceipt = MutableStateFlow<ShoppingReceipt?>(null)
+    val lastShoppingReceipt = _lastShoppingReceipt.asStateFlow()
+
+    private var interiorEntryGraceSec = 0f
+    private var pendingInteriorStation: InteriorStation? = null
+
     private data class TourWaypoint(
         val x: Float,
         val z: Float,
@@ -1088,6 +1135,7 @@ class GameViewModel(
                         pendingFerrySpot = null
                         pendingFerryVenueSpot = null
                         pendingForeignVenueSpot = null
+                        pendingInteriorStation = null
                         clearTourState()
                         playerStuckTimer = 0f
                     } else if (activeTourInspect != null) {
@@ -1193,11 +1241,19 @@ class GameViewModel(
                                     pendingForeignVenueSpot = null
                                     openForeignSpotInteraction(spot)
                                 }
+                                pendingInteriorStation?.let { station ->
+                                    pendingInteriorStation = null
+                                    interactWithInteriorStation(station)
+                                }
                             }
                         }
                     }
 
                     val mag = hypot(worldMx, worldMz)
+                    val currentInterior = _activeInterior.value
+                    if (interiorEntryGraceSec > 0f) {
+                        interiorEntryGraceSec = (interiorEntryGraceSec - rawDt).coerceAtLeast(0f)
+                    }
                     if (mag > 0.08f) {
                         val dockedForeign = _dockedForeignRoute.value
                         val dockedFerry = _dockedFerryRoute.value
@@ -1205,6 +1261,9 @@ class GameViewModel(
                         val proposedX = _playerX.value + worldMx * moveSpeed * rawDt
                         val proposedZ = _playerZ.value + worldMz * moveSpeed * rawDt
                         val (resolvedX, resolvedZ) = when {
+                            currentInterior != null -> clampAndResolveInteriorWalk(
+                                currentInterior, _playerX.value, _playerZ.value, proposedX, proposedZ
+                            )
                             dockedForeign != null -> clampAndResolveForeignWalk(
                                 dockedForeign, _playerX.value, _playerZ.value, proposedX, proposedZ
                             )
@@ -1238,6 +1297,7 @@ class GameViewModel(
                                 val nudgeX = _playerX.value - worldMz * 0.55f
                                 val nudgeZ = _playerZ.value + worldMx * 0.55f
                                 val (clampedX, clampedZ) = when {
+                                    currentInterior != null -> clampAndResolveInteriorWalk(currentInterior, _playerX.value, _playerZ.value, nudgeX, nudgeZ)
                                     dockedForeign != null -> clampAndResolveForeignWalk(dockedForeign, _playerX.value, _playerZ.value, nudgeX, nudgeZ)
                                     dockedFerry != null -> ferryWalkBounds(dockedFerry, _playerX.value, _playerZ.value, nudgeX, nudgeZ)
                                     else -> nudgeX.coerceIn(-56f, 56f) to nudgeZ.coerceIn(-40f, 29f)
@@ -1254,24 +1314,42 @@ class GameViewModel(
                         _playerFacing.value = atan2(worldMx, worldMz)
                         _walkPhase.value += rawDt * (if (_isSprinting.value) 13f else 8.5f)
                         _isMoving.value = true
+
+                        // Stepping right onto the glowing exit doormat exits cleanly back outdoors
+                        if (currentInterior != null && interiorEntryGraceSec <= 0f &&
+                            _playerZ.value > 3.68f && kotlin.math.abs(_playerX.value) < 0.85f && worldMz > 0.1f
+                        ) {
+                            exitBuildingInterior()
+                        }
                     } else {
                         _isMoving.value = false
                     }
                     }
-                    updateVehicleProximityPrompt()
-                    val currentDocked = _dockedFerryRoute.value
-                    _nearbyFerrySpot.value = if (currentDocked != null) {
-                        findNearestFerrySpot(currentDocked, _playerX.value, _playerZ.value, maxDist = 2.9f)
+                    val interiorNow = _activeInterior.value
+                    _nearbyInteriorStation.value = if (interiorNow != null) {
+                        findNearestInteriorStation(interiorNow, _playerX.value, _playerZ.value)
                     } else null
-                    val currentForeign = _dockedForeignRoute.value
-                    _nearbyForeignSpot.value = if (currentForeign != null) {
-                        findNearestForeignSpot(currentForeign, _playerX.value, _playerZ.value, maxDist = 3.0f)
-                    } else null
+                    if (interiorNow == null) {
+                        updateVehicleProximityPrompt()
+                        val currentDocked = _dockedFerryRoute.value
+                        _nearbyFerrySpot.value = if (currentDocked != null) {
+                            findNearestFerrySpot(currentDocked, _playerX.value, _playerZ.value, maxDist = 2.9f)
+                        } else null
+                        val currentForeign = _dockedForeignRoute.value
+                        _nearbyForeignSpot.value = if (currentForeign != null) {
+                            findNearestForeignSpot(currentForeign, _playerX.value, _playerZ.value, maxDist = 3.0f)
+                        } else null
+                    } else {
+                        _vehiclePrompt.value = null
+                        _nearbyFerrySpot.value = null
+                        _nearbyForeignSpot.value = null
+                    }
                 } else {
                     _isMoving.value = false
                     _vehiclePrompt.value = null
                     _nearbyFerrySpot.value = null
                     _nearbyForeignSpot.value = null
+                    _nearbyInteriorStation.value = null
                 }
 
                 val currentProfile = (profileState.value as? ProfileUiState.Ready)?.profile
@@ -1971,6 +2049,9 @@ class GameViewModel(
             is RayPickResult.PickedForeignVenueSpot -> {
                 walkToForeignSpot(result.spot)
             }
+            is RayPickResult.PickedInteriorStation -> {
+                walkToInteriorStation(result.station)
+            }
             is RayPickResult.PickedPool -> {
                 _worldTapTarget.value = WorldTapTarget.SwimmingPool
             }
@@ -1984,10 +2065,13 @@ class GameViewModel(
                 pendingFerrySpot = null
                 pendingFerryVenueSpot = null
                 pendingForeignVenueSpot = null
+                pendingInteriorStation = null
                 clearTourState()
+                val interior = _activeInterior.value
                 val dockedForeign = _dockedForeignRoute.value
                 val dockedFerry = _dockedFerryRoute.value
                 val (targetX, targetZ) = when {
+                    interior != null -> result.x.coerceIn(INTERIOR_MIN_X, INTERIOR_MAX_X) to result.z.coerceIn(INTERIOR_MIN_Z, INTERIOR_MAX_Z)
                     dockedForeign != null -> clampAndResolveForeignWalk(dockedForeign, _playerX.value, _playerZ.value, result.x, result.z)
                     dockedFerry != null -> ferryWalkBounds(dockedFerry, _playerX.value, _playerZ.value, result.x, result.z)
                     else -> result.x.coerceIn(-55f, 55f) to result.z.coerceIn(-39f, 28f)
@@ -2941,22 +3025,8 @@ class GameViewModel(
             return
         }
         when (venue) {
-            DistrictVenue.CAFE -> {
-                if (profile.money >= 90L) {
-                    viewModelScope.launch {
-                        repository.updateProfileFields(
-                            currentUserId,
-                            mapOf(
-                                "money" to (profile.money - 90L),
-                                "hunger" to (profile.hunger + 34).coerceAtMost(100),
-                                "energy" to (profile.energy + 24).coerceAtMost(100),
-                                "socialNeed" to (profile.socialNeed + 18).coerceAtMost(100),
-                                "inspiration" to (profile.inspiration + 12).coerceAtMost(100)
-                            )
-                        )
-                        showToast("Moda Kafe'de kahve & kruvasan! +34 Açlık, +24 Enerji", "#C99A4E")
-                    }
-                } else showToast("Kafe siparişi için 90 ₺ gerekli.", "#A84A35")
+            DistrictVenue.CAFE, DistrictVenue.BOOKSTORE, DistrictVenue.BAKKAL -> {
+                enterModaVenueInterior(venue)
             }
             DistrictVenue.TEA_GARDEN -> {
                 viewModelScope.launch {
@@ -2972,9 +3042,6 @@ class GameViewModel(
                     )
                     showToast("Moda Çay Bahçesi'nde semaver çayı & deniz havası! +24 İlham", "#2F6E7E")
                 }
-            }
-            DistrictVenue.BOOKSTORE -> {
-                openPanel(ActivePanel.SHOWCASE)
             }
             DistrictVenue.OFFICE -> goToWork()
             DistrictVenue.PARK -> {
@@ -3004,7 +3071,6 @@ class GameViewModel(
             DistrictVenue.PHARMACY -> _activePanel.value = ActivePanel.PHARMACY
             DistrictVenue.CINEMA -> _activePanel.value = ActivePanel.CINEMA
             DistrictVenue.HAYDARPASA_STATION -> _activePanel.value = ActivePanel.TRAIN_TICKET
-            DistrictVenue.BAKKAL -> openModaBakkal()
             else -> Unit
         }
     }
@@ -5079,6 +5145,8 @@ class GameViewModel(
         _worldTapTarget.value = null
         _activeDrawer.value = HudDrawerTab.NONE
         _activePanel.value = ActivePanel.NONE
+        _activeInterior.value = null
+        _nearbyInteriorStation.value = null
         _dockedFerryRoute.value = null
         clearTourState()
         walkTarget = null
@@ -5507,13 +5575,24 @@ class GameViewModel(
 
     fun buyShopProduct(product: ShopProduct, consumeNow: Boolean) {
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
-        val keeper = _activeBakkalShop.value?.shopkeeper
+        val shop = _activeBakkalShop.value ?: return
+        val keeper = shop.shopkeeper
         val discountPct = keeper?.let { shopkeeperLoyaltyTier(_shopkeeperLoyalty.value[it.id] ?: 0).discountPct } ?: 0
-        val finalPrice = discountedShopPrice(product.price, discountPct)
+        val finalPrice = effectiveUnitShopPrice(product.price, discountPct, _simMinuteOfDay.value, product.icon)
+        val maxStock = dailyStockLimitForProduct(product, shop.shopId)
+        val alreadyBought = _shopPurchasedToday.value[shop.shopId]?.get(product.id) ?: 0
+        if (alreadyBought >= maxStock) {
+            showToast("${product.title} bugünkü stoğu tükendi!", "#A84A35")
+            return
+        }
         if (profile.money < finalPrice) {
             showToast("Yeterli bakiye yok ($finalPrice ₺ gerekli).", "#A84A35")
             return
         }
+        val shopMap = _shopPurchasedToday.value[shop.shopId]?.toMutableMap() ?: mutableMapOf()
+        shopMap[product.id] = alreadyBought + 1
+        _shopPurchasedToday.value = _shopPurchasedToday.value + (shop.shopId to shopMap)
+
         viewModelScope.launch {
             if (consumeNow) {
                 repository.updateProfileFields(
@@ -5546,32 +5625,316 @@ class GameViewModel(
                     title = product.title,
                     value = finalPrice
                 )
-                showToast("${product.title} çantana eklendi! ($finalPrice ₺)", "#2E8B57")
+                _playerCarryingBag.value = true
+                _playerBagColorHex.value = keeper?.apronColorHex ?: "#2E8B57"
+                showToast("${product.title} poşete eklendi! ($finalPrice ₺)", "#2E8B57")
             }
         }
         keeper?.let { bumpShopkeeperLoyalty(it, 1) }
     }
 
-    fun buyShopProductOnVeresiye(product: ShopProduct) {
+    fun addToCart(product: ShopProduct) {
+        val shop = _activeBakkalShop.value ?: return
+        val maxStock = dailyStockLimitForProduct(product, shop.shopId)
+        val boughtToday = _shopPurchasedToday.value[shop.shopId]?.get(product.id) ?: 0
+        val currentQty = _cartQuantities.value[product.id] ?: 0
+        if (boughtToday + currentQty >= maxStock) {
+            showToast("Bu ürünün tezgâhtaki stoğu bu kadar (${maxStock} adet).", "#D4882A")
+            return
+        }
+        _cartQuantities.value = _cartQuantities.value + (product.id to (currentQty + 1))
+    }
+
+    fun removeFromCart(product: ShopProduct) {
+        val currentQty = _cartQuantities.value[product.id] ?: 0
+        if (currentQty <= 1) {
+            _cartQuantities.value = _cartQuantities.value - product.id
+        } else {
+            _cartQuantities.value = _cartQuantities.value + (product.id to (currentQty - 1))
+        }
+    }
+
+    fun clearShoppingReceipt() {
+        _lastShoppingReceipt.value = null
+    }
+
+    fun checkoutCart(paymentMethod: CheckoutPaymentMethod) {
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
-        val keeper = _activeBakkalShop.value?.shopkeeper ?: return
-        val pts = _shopkeeperLoyalty.value[keeper.id] ?: 0
-        if (pts < 3) return
-        val discountPct = shopkeeperLoyaltyTier(pts).discountPct
-        val finalPrice = discountedShopPrice(product.price, discountPct)
-        if (finalPrice > 80L) return
+        val shop = _activeBakkalShop.value ?: return
+        val keeper = shop.shopkeeper
+        val pts = keeper?.let { _shopkeeperLoyalty.value[it.id] ?: 0 } ?: 0
+        val discountPct = keeper?.let { shopkeeperLoyaltyTier(pts).discountPct } ?: 0
+
+        val cartItems = shop.products.mapNotNull { prod ->
+            val q = _cartQuantities.value[prod.id] ?: 0
+            if (q > 0) CartLineItem(prod, q) else null
+        }
+        if (cartItems.isEmpty()) return
+
+        val summary = computeCartPricing(cartItems, discountPct, _simMinuteOfDay.value)
+        if (paymentMethod == CheckoutPaymentMethod.VERESIYE) {
+            if (keeper == null || pts < 3 || summary.totalToPay > 180L) {
+                showToast("Veresiye defteri yalnızca müdavim esnaf & 180 ₺ altı sepetlerde açılır.", "#D4882A")
+                return
+            }
+        } else if (profile.money < summary.totalToPay) {
+            showToast("Yetersiz bakiye (${summary.totalToPay} ₺ gerekiyor).", "#A84A35")
+            return
+        }
+
+        val updatedStockMap = (_shopPurchasedToday.value[shop.shopId]?.toMutableMap() ?: mutableMapOf())
+        cartItems.forEach { line ->
+            updatedStockMap[line.product.id] = (updatedStockMap[line.product.id] ?: 0) + line.quantity
+        }
+        _shopPurchasedToday.value = _shopPurchasedToday.value + (shop.shopId to updatedStockMap)
+        _cartQuantities.value = emptyMap()
+
+        viewModelScope.launch {
+            if (paymentMethod != CheckoutPaymentMethod.VERESIYE) {
+                repository.updateProfileFields(
+                    currentUserId,
+                    mapOf("money" to (profile.money - summary.totalToPay).coerceAtLeast(0L))
+                )
+            }
+            for (line in cartItems) {
+                val unitPaid = effectiveUnitShopPrice(line.product.price, discountPct, _simMinuteOfDay.value, line.product.icon)
+                repeat(line.quantity) {
+                    repository.addInventoryItem(
+                        userId = currentUserId,
+                        category = line.product.category,
+                        refKey = "${line.product.id}_${System.currentTimeMillis()}_$it",
+                        title = line.product.title,
+                        value = unitPaid
+                    )
+                }
+            }
+        }
+
+        val totalHour = (_simMinuteOfDay.value / 60) % 24
+        val totalMin = _simMinuteOfDay.value % 60
+        val receipt = ShoppingReceipt(
+            receiptId = (1000..9999).random().toString(),
+            shopTitle = shop.title,
+            shopkeeperName = keeper?.name,
+            items = cartItems,
+            subtotal = summary.subtotal,
+            totalDiscount = summary.loyaltyDiscountAmount + summary.eveningDiscountAmount,
+            totalPaid = summary.totalToPay,
+            paymentMethod = paymentMethod,
+            eveningDiscountApplied = summary.eveningDiscountActive,
+            timestampLabel = String.format("%02d:%02d", totalHour, totalMin)
+        )
+        _lastShoppingReceipt.value = receipt
+        _playerCarryingBag.value = true
+        _playerBagColorHex.value = keeper?.apronColorHex ?: "#2E8B57"
+        keeper?.let { bumpShopkeeperLoyalty(it, cartItems.sumOf { l -> l.quantity }.coerceIn(1, 3)) }
+        showToast("${summary.itemCount} ürün poşetlendi ve fiş kesildi!", "#2E8B57")
+    }
+
+    fun storeCarriedBagAtHome() {
+        if (!_playerCarryingBag.value) return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (_activeInterior.value != null || _dockedFerryRoute.value != null || _dockedForeignRoute.value != null) {
+            showToast("Poşeti yerleştirmek için önce Moda'daki evine dönmelisin.", "#2F6E7E")
+            return
+        }
+        if (!isInsideHouse(_playerX.value, _playerZ.value)) {
+            goHome()
+            showToast("Eve yürünüyor; içeri girince poşetleri dolaba koyabilirsin.", "#2F6E7E")
+            return
+        }
+        _playerCarryingBag.value = false
         viewModelScope.launch {
             repository.updateProfileFields(
                 currentUserId,
                 mapOf(
-                    "hunger" to (profile.hunger + product.hungerGain).coerceAtMost(100),
-                    "energy" to (profile.energy + product.energyGain).coerceAtMost(100),
-                    "funNeed" to (profile.funNeed + product.funGain).coerceAtMost(100),
-                    "inspiration" to (profile.inspiration + product.inspirationGain).coerceAtMost(100)
+                    "funNeed" to (profile.funNeed + 10).coerceAtMost(100),
+                    "energy" to (profile.energy + 6).coerceAtMost(100)
                 )
             )
         }
-        showToast("${keeper.name}: “${product.title} deftere yazıldı evladım, sonra ödersin!”", "#D4882A")
+        showToast("Bakkal poşetleri mutfak dolabına yerleştirildi! (+10 Huzur, +6 Enerji)", "#2E8B57")
+    }
+
+    // --- Walkable 3D Building Interiors ---
+
+    fun enterModaVenueInterior(venue: DistrictVenue) {
+        if (!canEnterModaVenueInterior(venue)) {
+            executeVenueInteraction(venue)
+            return
+        }
+        _worldTapTarget.value = null
+        _activeBakkalShop.value = null
+        _selectedShopkeeper.value = null
+        _selectedResident.value = null
+        val retX = venue.x
+        val retZ = venue.z + venue.depth * 0.5f + 1.55f
+        val interior = buildInteriorForModaVenue(venue, retX, retZ, 0f)
+        _activeInterior.value = interior
+        _playerX.value = INTERIOR_SPAWN_X
+        _playerZ.value = INTERIOR_SPAWN_Z
+        _playerFacing.value = kotlin.math.PI.toFloat()
+        walkTarget = null
+        pendingInteriorStation = null
+        interiorEntryGraceSec = 0.9f
+        _cameraYaw.value = 0.0f
+        showToast("${interior.title} içine girdin! Tezgâha veya reyonlara yürü.", interior.accentHex)
+    }
+
+    fun enterFerrySpotInterior(spot: FerryDistrictSpot) {
+        _activeFerryVenueSpot.value = null
+        _worldTapTarget.value = null
+        val interior = buildInteriorForFerrySpot(spot, spot.doorX, spot.doorZ, 0f)
+        _activeInterior.value = interior
+        _playerX.value = INTERIOR_SPAWN_X
+        _playerZ.value = INTERIOR_SPAWN_Z
+        _playerFacing.value = kotlin.math.PI.toFloat()
+        walkTarget = null
+        pendingInteriorStation = null
+        interiorEntryGraceSec = 0.9f
+        _cameraYaw.value = 0.0f
+        showToast("${interior.title} içine girdin! Tezgâha veya masalara yürüyebilirsin.", interior.accentHex)
+    }
+
+    fun enterForeignSpotInterior(spot: ForeignDistrictSpot) {
+        _activeForeignVenueSpot.value = null
+        _worldTapTarget.value = null
+        val interior = buildInteriorForForeignSpot(spot, spot.doorX, spot.doorZ, 0f)
+        _activeInterior.value = interior
+        _playerX.value = INTERIOR_SPAWN_X
+        _playerZ.value = INTERIOR_SPAWN_Z
+        _playerFacing.value = kotlin.math.PI.toFloat()
+        walkTarget = null
+        pendingInteriorStation = null
+        interiorEntryGraceSec = 0.9f
+        _cameraYaw.value = 0.0f
+        showToast("${interior.title} içine girdin! Dükkânı keşfet.", interior.accentHex)
+    }
+
+    fun exitBuildingInterior() {
+        val interior = _activeInterior.value ?: return
+        _activeInterior.value = null
+        _nearbyInteriorStation.value = null
+        pendingInteriorStation = null
+        walkTarget = null
+        _playerX.value = interior.returnX
+        _playerZ.value = interior.returnZ
+        _playerFacing.value = interior.returnFacing
+        _activeActionLabel.value = null
+        showToast("${interior.title} kapısından sokağa çıktın.", "#2F6E7E")
+    }
+
+    fun walkToInteriorStation(station: InteriorStation) {
+        val interior = _activeInterior.value ?: return
+        if (station.kind == InteriorStationKind.EXIT_DOOR) {
+            val d = hypot(station.x - _playerX.value, station.z - _playerZ.value)
+            if (d <= 1.3f) {
+                exitBuildingInterior()
+            } else {
+                pendingInteriorStation = station
+                setPlayerWalkDestination(station.x, station.z)
+                _activeActionLabel.value = "Çıkış kapısına yürünüyor"
+            }
+            return
+        }
+        val d = hypot(station.x - _playerX.value, station.z - _playerZ.value)
+        if (d <= station.interactRadius) {
+            interactWithInteriorStation(station)
+        } else {
+            pendingInteriorStation = station
+            setPlayerWalkDestination(station.x, station.z)
+            _activeActionLabel.value = "${station.title} noktasına yürünüyor"
+        }
+    }
+
+    fun interactWithInteriorStation(station: InteriorStation) {
+        val interior = _activeInterior.value ?: return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+        if (station.kind == InteriorStationKind.EXIT_DOOR) {
+            exitBuildingInterior()
+            return
+        }
+        when (interior.kind) {
+            InteriorKind.BAKKAL -> {
+                when {
+                    interior.modaVenue == DistrictVenue.BAKKAL -> openModaBakkal()
+                    interior.ferrySpot != null -> openFerryBakkal(interior.ferrySpot)
+                    interior.foreignSpot != null -> {
+                        val fSpot = interior.foreignSpot
+                        _activeBakkalShop.value = ActiveBakkalShop(
+                            shopId = fSpot.id,
+                            title = fSpot.title,
+                            subtitle = fSpot.subtitle,
+                            districtLabel = "${fSpot.route.cityTitle} · ${fSpot.route.countryLabel}",
+                            products = interior.shopkeeper?.let { productsForForeignShopkeeper(it) } ?: modaBakkalProducts(),
+                            shopkeeper = interior.shopkeeper
+                        )
+                    }
+                    else -> openModaBakkal()
+                }
+            }
+            InteriorKind.CAFE_BAKERY -> {
+                if (station.kind == InteriorStationKind.SEATING_TABLE && interior.modaVenue == DistrictVenue.CAFE) {
+                    if (profile != null) {
+                        viewModelScope.launch {
+                            repository.updateProfileFields(
+                                currentUserId,
+                                mapOf(
+                                    "inspiration" to (profile.inspiration + 20).coerceAtMost(100),
+                                    "energy" to (profile.energy + 16).coerceAtMost(100),
+                                    "funNeed" to (profile.funNeed + 14).coerceAtMost(100)
+                                )
+                            )
+                        }
+                        showToast("Pencere kenarında not defteri & kahve keyfi! (+20 İlham, +16 Enerji)", "#C99A4E")
+                    }
+                } else if (interior.ferrySpot != null) {
+                    performFerrySpotAction(interior.ferrySpot, secondary = false)
+                } else if (interior.foreignSpot != null) {
+                    performForeignSpotAction(interior.foreignSpot, secondary = false)
+                } else if (profile != null) {
+                    if (profile.money >= 90L) {
+                        viewModelScope.launch {
+                            repository.updateProfileFields(
+                                currentUserId,
+                                mapOf(
+                                    "money" to (profile.money - 90L),
+                                    "hunger" to (profile.hunger + 34).coerceAtMost(100),
+                                    "energy" to (profile.energy + 24).coerceAtMost(100),
+                                    "socialNeed" to (profile.socialNeed + 18).coerceAtMost(100),
+                                    "inspiration" to (profile.inspiration + 12).coerceAtMost(100)
+                                )
+                            )
+                            showToast("Moda Kafe'de taze espresso & kruvasan! +34 Açlık, +24 Enerji", "#C99A4E")
+                        }
+                    } else showToast("Kafe siparişi için 90 ₺ gerekli.", "#A84A35")
+                }
+            }
+            InteriorKind.BOOKSTORE_PUBLISHER -> {
+                when {
+                    interior.modaVenue?.isPublisher == true -> openPublisherMeeting(interior.modaVenue)
+                    interior.modaVenue == DistrictVenue.BOOKSTORE -> openPanel(ActivePanel.SHOWCASE)
+                    interior.ferrySpot != null -> performFerrySpotAction(interior.ferrySpot, secondary = false)
+                    interior.foreignSpot != null -> performForeignSpotAction(interior.foreignSpot, secondary = false)
+                }
+            }
+            InteriorKind.GALLERY_MUSIC -> {
+                when {
+                    interior.ferrySpot != null -> performFerrySpotAction(interior.ferrySpot, secondary = false)
+                    interior.foreignSpot != null -> performForeignSpotAction(interior.foreignSpot, secondary = false)
+                }
+            }
+            InteriorKind.CIVIC_SERVICE -> {
+                when (interior.modaVenue) {
+                    DistrictVenue.HOSPITAL -> _activePanel.value = ActivePanel.HOSPITAL
+                    DistrictVenue.PHARMACY -> _activePanel.value = ActivePanel.PHARMACY
+                    DistrictVenue.CINEMA -> _activePanel.value = ActivePanel.CINEMA
+                    DistrictVenue.COURTHOUSE -> openCourthouse()
+                    DistrictVenue.WORKPLACE -> goToWork()
+                    else -> Unit
+                }
+            }
+        }
     }
 
     fun closeResidentCard() {
@@ -6197,6 +6560,8 @@ class GameViewModel(
         }
         train.currentSpeed = 0f
         trainPhaseElapsed = 0f
+        _activeInterior.value = null
+        _nearbyInteriorStation.value = null
         updateTrainPlayerSeat(train, TrainCarArea.COMPARTMENT)
         _cameraYaw.value = 0.48f
         _activeVehicleSession.value = ActiveVehicleSession(

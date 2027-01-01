@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.LocalCafe
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.ShoppingBasket
 import androidx.compose.material.icons.rounded.Stairs
 import androidx.compose.material.icons.rounded.Storefront
@@ -53,9 +54,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.ActiveBuildingInterior
 import com.example.data.model.FerryDistrictSpot
 import com.example.data.model.FerrySpotCategory
 import com.example.data.model.ForeignDistrictSpot
+import com.example.data.model.InteriorStation
+import com.example.data.model.InteriorStationKind
+import com.example.data.model.canEnterFerrySpotInterior
+import com.example.data.model.canEnterForeignSpotInterior
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.EditorialSerif
 import com.example.ui.theme.InkMuted
@@ -153,7 +159,8 @@ fun FerryVenueSheet(
     discovered: Boolean,
     onClose: () -> Unit,
     onPrimaryAction: () -> Unit,
-    onSecondaryAction: () -> Unit
+    onSecondaryAction: () -> Unit,
+    onEnterInterior: (() -> Unit)? = null
 ) {
     ExploreVenueSheetBody(
         title = spot.title,
@@ -169,9 +176,11 @@ fun FerryVenueSheet(
         sheetTestTag = "ferry_venue_sheet_${spot.id}",
         playerMoney = playerMoney,
         discovered = discovered,
+        canWalkInside = canEnterFerrySpotInterior(spot) && onEnterInterior != null,
         onClose = onClose,
         onPrimaryAction = onPrimaryAction,
-        onSecondaryAction = onSecondaryAction
+        onSecondaryAction = onSecondaryAction,
+        onEnterInterior = onEnterInterior
     )
 }
 
@@ -182,7 +191,8 @@ fun ForeignVenueSheet(
     discovered: Boolean,
     onClose: () -> Unit,
     onPrimaryAction: () -> Unit,
-    onSecondaryAction: () -> Unit
+    onSecondaryAction: () -> Unit,
+    onEnterInterior: (() -> Unit)? = null
 ) {
     ExploreVenueSheetBody(
         title = spot.title,
@@ -198,9 +208,11 @@ fun ForeignVenueSheet(
         sheetTestTag = "foreign_venue_sheet_${spot.id}",
         playerMoney = playerMoney,
         discovered = discovered,
+        canWalkInside = canEnterForeignSpotInterior(spot) && onEnterInterior != null,
         onClose = onClose,
         onPrimaryAction = onPrimaryAction,
-        onSecondaryAction = onSecondaryAction
+        onSecondaryAction = onSecondaryAction,
+        onEnterInterior = onEnterInterior
     )
 }
 
@@ -219,9 +231,11 @@ private fun ExploreVenueSheetBody(
     sheetTestTag: String,
     playerMoney: Long,
     discovered: Boolean,
+    canWalkInside: Boolean,
     onClose: () -> Unit,
     onPrimaryAction: () -> Unit,
-    onSecondaryAction: () -> Unit
+    onSecondaryAction: () -> Unit,
+    onEnterInterior: (() -> Unit)?
 ) {
     BackHandler { onClose() }
     val accent = parseHexColor(category.badgeHex, Terracotta)
@@ -391,9 +405,153 @@ private fun ExploreVenueSheetBody(
                         }
                     }
 
+                    if (canWalkInside && onEnterInterior != null) {
+                        OutlinedButton(
+                            onClick = onEnterInterior,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.2.dp, BrassGold),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("ferry_venue_enter_3d_interior")
+                        ) {
+                            Icon(Icons.Rounded.DoorFront, contentDescription = null, tint = InkNavy, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "İçeri Gir & 3D Dükkânı Gez",
+                                fontWeight = FontWeight.Bold,
+                                color = InkNavy
+                            )
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(2.dp))
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun DockedInteriorHud(
+    interior: ActiveBuildingInterior,
+    nearestStation: InteriorStation?,
+    onInteractStation: (InteriorStation) -> Unit,
+    onExitInterior: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = parseHexColor(interior.accentHex, BrassGold)
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = InkNavyDeep.copy(alpha = 0.94f),
+        border = BorderStroke(1.3.dp, BrassGold),
+        shadowElevation = 10.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .testTag("docked_interior_hud")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = interior.title,
+                        fontFamily = EditorialSerif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = ParchmentLight,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${interior.districtLabel} · ${interior.kind.label}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = BrassGold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = onExitInterior,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.2.dp, BrassGold),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("exit_interior_button")
+                ) {
+                    Icon(Icons.Rounded.DoorFront, contentDescription = null, tint = BrassGold, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Sokağa Çık", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ParchmentLight)
+                }
+            }
+
+            if (nearestStation != null && nearestStation.kind != InteriorStationKind.EXIT_DOOR) {
+                Button(
+                    onClick = { onInteractStation(nearestStation) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = SurfaceWhite),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("interior_station_action_${nearestStation.id}")
+                ) {
+                    Text(
+                        text = "${nearestStation.title} · ${nearestStation.actionLabel}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CarriedBagHudPill(
+    isNearHome: Boolean,
+    onStoreAtHome: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onStoreAtHome,
+        shape = RoundedCornerShape(50),
+        color = InkNavyDeep.copy(alpha = 0.94f),
+        border = BorderStroke(1.4.dp, if (isNearHome) ModaSage else BrassGold),
+        shadowElevation = 8.dp,
+        modifier = modifier
+            .height(48.dp)
+            .testTag("carried_bag_hud_pill")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ShoppingBag,
+                contentDescription = "Alışveriş poşeti",
+                tint = BrassGold,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = if (isNearHome) "Poşetleri Evde Dolaba Kaldır" else "Elimde Bakkal Poşeti Var",
+                style = MaterialTheme.typography.labelMedium,
+                color = ParchmentLight,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

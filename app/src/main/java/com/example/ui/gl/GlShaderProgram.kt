@@ -198,23 +198,32 @@ class GlShaderProgram {
                 vec3 V = normalize(uCamPos - vWorldPos);
                 vec3 H = normalize(L + V);
 
+                // Grounded contact ambient occlusion + soft sky/ground hemisphere bounce
+                float groundAo = mix(0.74, 1.0, smoothstep(-0.04, 0.78, vWorldPos.y));
                 float hemi = N.y * 0.5 + 0.5;
-                vec3 ambient = mix(uGroundColor, uSkyColor, hemi) * 0.62;
+                vec3 bounceAmb = mix(uGroundColor * 1.12, uSkyColor * 1.06, hemi);
+                vec3 ambient = bounceAmb * (0.60 * groundAo);
+
                 float ndotl = dot(N, L);
                 float diff = max(ndotl, 0.0);
                 float wrapDiff = max((ndotl + uSkinSubsurface) / (1.0 + uSkinSubsurface), 0.0);
                 float finalDiff = mix(diff, wrapDiff, step(0.01, uSkinSubsurface));
-                float backFill = max(dot(N, normalize(vec3(-L.x, 0.35, -L.z))), 0.0) * 0.24;
-                vec3 diffuse = uSunColor * (finalDiff * 0.76 + backFill);
-                float spec = pow(max(dot(N, H), 0.0), 30.0) * uSpecular * max(wrapDiff, 0.15);
+                float backFill = max(dot(N, normalize(vec3(-L.x, 0.42, -L.z))), 0.0) * 0.28;
+                vec3 diffuse = uSunColor * (finalDiff * 0.78 + backFill * groundAo);
 
-                // Warm skin subsurface glow along shadow terminator + soft Fresnel silhouette rim
-                float term = pow(1.0 - abs(ndotl), 2.2) * uSkinSubsurface;
-                vec3 sssGlow = vec3(0.92, 0.36, 0.26) * (term * 0.22);
-                float rim = pow(1.0 - max(dot(N, V), 0.0), 2.8) * uRimStrength;
-                vec3 rimLight = mix(uSkyColor, vec3(1.0, 0.96, 0.92), 0.5) * rim;
+                // Crisp specular highlight + gentle broad satin sheen
+                float ndoth = max(dot(N, H), 0.0);
+                float crispSpec = pow(ndoth, 36.0) * uSpecular * max(wrapDiff, 0.18);
+                float satinSheen = pow(ndoth, 10.0) * (uSpecular * 0.18) * max(hemi, 0.25);
+                vec3 specLight = mix(uSunColor, vec3(1.0, 0.98, 0.94), 0.65) * (crispSpec + satinSheen);
 
-                vec3 lit = uColor.rgb * (ambient + diffuse + uEmission) + sssGlow + rimLight + vec3(spec);
+                // Warm skin subsurface glow along shadow terminator + crisp Fresnel silhouette rim
+                float term = pow(1.0 - abs(ndotl), 2.1) * uSkinSubsurface;
+                vec3 sssGlow = vec3(0.94, 0.38, 0.28) * (term * 0.24);
+                float rim = pow(1.0 - max(dot(N, V), 0.0), 2.6) * max(uRimStrength, 0.06);
+                vec3 rimLight = mix(uSkyColor, vec3(1.0, 0.95, 0.88), 0.55) * rim;
+
+                vec3 lit = uColor.rgb * (ambient + diffuse + uEmission) + sssGlow + rimLight + specLight;
 
                 float dist = length(uCamPos - vWorldPos);
                 float fogFactor = clamp((dist - uFogStart) / max(uFogEnd - uFogStart, 1.0), 0.0, 1.0);
