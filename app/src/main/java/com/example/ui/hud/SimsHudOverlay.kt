@@ -320,6 +320,7 @@ fun SimsDrawerPanel(
     onOpenWritingDesk: () -> Unit = {},
     onOpenPublishing: () -> Unit = {},
     onOpenCourthouse: () -> Unit = {},
+    onOpenExpansion: () -> Unit = {},
     onSignPrenup: () -> Unit = {},
     onUpgradeHomeTier: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -467,6 +468,18 @@ fun SimsDrawerPanel(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text("İstanbul Adliyesi · Dava Gör & Karar Ver", fontWeight = FontWeight.Bold)
                                     }
+                                }
+                                OutlinedButton(
+                                    onClick = { onClose(); onOpenExpansion() },
+                                    border = BorderStroke(1.dp, ModaSage),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = InkNavy),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("career_open_expansion_button")
+                                ) {
+                                    Text("Ek İşler, Kira & Faturalar", fontWeight = FontWeight.Bold)
                                 }
                             }
                         }

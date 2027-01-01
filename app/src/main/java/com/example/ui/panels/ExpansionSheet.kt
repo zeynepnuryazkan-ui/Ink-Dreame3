@@ -33,8 +33,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.model.BusinessIndustry
 import com.example.data.model.GameSeason
+import com.example.data.model.HomeBillItem
 import com.example.data.model.LuxuryVehicleType
+import com.example.data.model.NEIGHBORHOOD_GIGS
 import com.example.data.model.RealEstateType
+import com.example.data.model.TenantLeaseState
+import com.example.data.model.createDefaultTenantLease
 import com.example.ui.GameViewModel
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.InkMuted
@@ -52,6 +56,14 @@ fun ExpansionSheet(
     ownedVehicles: List<String>,
     ownedBusinesses: List<String>,
     pendingIncome: Long,
+    playerMoney: Long = 0L,
+    playerEnergy: Int = 100,
+    bills: List<HomeBillItem> = emptyList(),
+    creditScore: Int = 70,
+    tenantLeases: Map<String, TenantLeaseState> = emptyMap(),
+    shopkeeperLoyalty: Map<String, Int> = emptyMap(),
+    workStreak: Int = 0,
+    onOpenCourthouse: () -> Unit = {},
     onClose: () -> Unit
 ) {
     BackHandler { onClose() }
@@ -114,6 +126,29 @@ fun ExpansionSheet(
                     }
                 }
 
+                // Home Rent, Bills & Landlord Süleyman Bey
+                item {
+                    HomeBillsAndLandlordSection(
+                        bills = bills,
+                        creditScore = creditScore,
+                        playerMoney = playerMoney,
+                        onPayBill = viewModel::payHomeBill,
+                        onDeferBill = viewModel::deferHomeBill,
+                        onPayAllBills = viewModel::payAllHomeBills
+                    )
+                }
+
+                // Neighborhood Part-Time Gigs linked to esnaf loyalty
+                item {
+                    NeighborhoodGigsSection(
+                        gigs = NEIGHBORHOOD_GIGS,
+                        shopkeeperLoyalty = shopkeeperLoyalty,
+                        workStreak = workStreak,
+                        playerEnergy = playerEnergy,
+                        onRunGig = viewModel::runNeighborhoodGig
+                    )
+                }
+
                 // Season Selector
                 item {
                     Surface(
@@ -144,7 +179,7 @@ fun ExpansionSheet(
 
                 // Real Estate Section
                 item {
-                    Text("Lüks Emlaklar & Kira Sistemi", style = MaterialTheme.typography.titleMedium, color = InkNavy)
+                    Text("Lüks Emlaklar & Kiracı Sözleşmeleri", style = MaterialTheme.typography.titleMedium, color = InkNavy)
                 }
                 items(RealEstateType.entries) { estate ->
                     val isOwned = ownedRealEstate.contains(estate.name)
@@ -154,26 +189,44 @@ fun ExpansionSheet(
                         border = BorderStroke(1.dp, ParchmentBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("${estate.icon} ${estate.label}", style = MaterialTheme.typography.titleMedium, color = InkNavy)
-                                Text(estate.description, style = MaterialTheme.typography.bodySmall, color = InkMuted)
-                                Text("Günlük Kira: ₺${estate.dailyRentalIncome} | Fiyat: ₺${estate.purchaseCost}", style = MaterialTheme.typography.labelMedium, color = Terracotta)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("${estate.icon} ${estate.label}", style = MaterialTheme.typography.titleMedium, color = InkNavy)
+                                    Text(estate.description, style = MaterialTheme.typography.bodySmall, color = InkMuted)
+                                    Text("Baz Kira: ₺${estate.dailyRentalIncome} | Fiyat: ₺${estate.purchaseCost}", style = MaterialTheme.typography.labelMedium, color = Terracotta)
+                                }
+                                if (isOwned) {
+                                    Text("Sahipsin ✓", style = MaterialTheme.typography.labelMedium, color = BrassGold)
+                                } else {
+                                    Button(
+                                        onClick = { viewModel.buyRealEstate(estate) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = InkNavy),
+                                        modifier = Modifier.testTag("buy_estate_${estate.name}")
+                                    ) {
+                                        Text("Satın Al", color = SurfaceWhite)
+                                    }
+                                }
                             }
                             if (isOwned) {
-                                Text("Sahipsin ✓", style = MaterialTheme.typography.labelMedium, color = BrassGold)
-                            } else {
-                                Button(
-                                    onClick = { viewModel.buyRealEstate(estate) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = InkNavy),
-                                    modifier = Modifier.testTag("buy_estate_${estate.name}")
-                                ) {
-                                    Text("Satın Al", color = SurfaceWhite)
-                                }
+                                val lease = tenantLeases[estate.name] ?: createDefaultTenantLease(estate)
+                                TenantLeaseCard(
+                                    estate = estate,
+                                    lease = lease,
+                                    season = season,
+                                    playerMoney = playerMoney,
+                                    onChangeProfile = { prof -> viewModel.changeTenantProfile(estate, prof) },
+                                    onRepair = { viewModel.repairTenantProperty(estate) },
+                                    onRaiseRent = { viewModel.raiseTenantRent(estate) },
+                                    onOpenCourthouse = { onClose(); onOpenCourthouse() }
+                                )
                             }
                         }
                     }

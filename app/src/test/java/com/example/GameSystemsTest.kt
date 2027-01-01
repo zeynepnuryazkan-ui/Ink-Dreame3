@@ -586,4 +586,50 @@ class GameSystemsTest {
         assertEquals(85L, com.example.data.model.discountedShopPrice(100L, 15))
         assertEquals(80L, com.example.data.model.discountedShopPrice(100L, 20))
     }
+
+    @Test
+    fun `work gigs, shift streaks, home bills, and tenant leases behave consistently`() {
+        // Shift streak bonuses scale smoothly
+        assertEquals(0, com.example.data.model.workStreakBonusPct(1))
+        assertEquals(10, com.example.data.model.workStreakBonusPct(2))
+        assertEquals(20, com.example.data.model.workStreakBonusPct(4))
+        assertEquals(30, com.example.data.model.workStreakBonusPct(6))
+
+        // Work shift events and gigs reference valid employers
+        assertTrue(com.example.data.model.WORK_SHIFT_EVENTS.size >= 4)
+        val keeperIds = com.example.data.model.ALL_SHOPKEEPERS.map { it.id }.toSet()
+        com.example.data.model.NEIGHBORHOOD_GIGS.forEach { gig ->
+            assertTrue(gig.pay > 0L)
+            val req = gig.requiredShopkeeperId
+            if (req != null) {
+                assertTrue("Gig ${gig.id} references unknown shopkeeper $req", req in keeperIds)
+            }
+        }
+
+        // Home bills scale up with season tax multiplier and home tier
+        val springBills = com.example.data.model.buildCycleHomeBills(1, 1, com.example.data.model.GameSeason.SPRING)
+        val winterTier3Bills = com.example.data.model.buildCycleHomeBills(2, 3, com.example.data.model.GameSeason.WINTER)
+        assertEquals(3, springBills.size)
+        assertTrue(winterTier3Bills.sumOf { it.amount } > springBills.sumOf { it.amount })
+
+        // Tenant leases calculate rent, apply raises/maintenance, and detect overdue risk
+        val estate = com.example.data.model.RealEstateType.VILLA
+        val baseLease = com.example.data.model.createDefaultTenantLease(estate, com.example.data.model.TenantProfile.CIVIL_SERVANT)
+        val baseRent = com.example.data.model.computeTenantDailyRent(estate, baseLease, com.example.data.model.GameSeason.SPRING)
+        val raisedLease = com.example.data.model.applyRentRaiseToLease(baseLease)
+        assertTrue(raisedLease.rentRaisedPct == 10)
+        assertTrue(raisedLease.satisfaction < baseLease.satisfaction)
+        val raisedRent = com.example.data.model.computeTenantDailyRent(estate, raisedLease, com.example.data.model.GameSeason.SPRING)
+        assertTrue("Expected rent raise to increase daily rent", raisedRent > baseRent)
+
+        var worn = raisedLease
+        repeat(14) { worn = com.example.data.model.advanceTenantLeaseCycle(worn) }
+        assertTrue(worn.maintenanceNeeded)
+        assertTrue(worn.overdueRent > 0L)
+
+        val fixed = com.example.data.model.applyMaintenanceToLease(worn)
+        assertFalse(fixed.maintenanceNeeded)
+        assertEquals(0L, fixed.overdueRent)
+        assertTrue(fixed.satisfaction > worn.satisfaction)
+    }
 }

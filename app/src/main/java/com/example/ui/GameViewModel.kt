@@ -117,9 +117,24 @@ import com.example.data.model.foreignSpotsForRoute
 import com.example.data.model.groceryProductsForFerrySpot
 import com.example.data.model.modaBakkalProducts
 import com.example.data.model.modaShopkeeper
+import com.example.data.model.HomeBillItem
+import com.example.data.model.NEIGHBORHOOD_GIGS
+import com.example.data.model.NeighborhoodGig
+import com.example.data.model.TenantLeaseState
+import com.example.data.model.TenantProfile
+import com.example.data.model.WORK_SHIFT_EVENTS
+import com.example.data.model.WorkShiftEvent
+import com.example.data.model.advanceTenantLeaseCycle
+import com.example.data.model.applyMaintenanceToLease
+import com.example.data.model.applyRentRaiseToLease
+import com.example.data.model.buildCycleHomeBills
+import com.example.data.model.computeTenantDailyRent
+import com.example.data.model.createDefaultTenantLease
 import com.example.data.model.productsForForeignShopkeeper
 import com.example.data.model.shopkeeperForShopId
 import com.example.data.model.shopkeeperLoyaltyTier
+import com.example.data.model.workStreakBonusPct
+import com.example.data.model.workStreakLabel
 import com.example.data.model.resolveFurnitureCollision
 import com.example.data.model.resolveWallCollision
 import com.example.data.model.wallEdgeWorldCenter
@@ -680,6 +695,24 @@ class GameViewModel(
 
     private val _claimedShopkeeperTreats = MutableStateFlow<Set<String>>(emptySet())
     val claimedShopkeeperTreats = _claimedShopkeeperTreats.asStateFlow()
+
+    private val _activeWorkShiftEvent = MutableStateFlow<WorkShiftEvent?>(null)
+    val activeWorkShiftEvent = _activeWorkShiftEvent.asStateFlow()
+
+    private val _workStreak = MutableStateFlow(0)
+    val workStreak = _workStreak.asStateFlow()
+
+    private val _homeBills = MutableStateFlow<List<HomeBillItem>>(buildCycleHomeBills(1, 1, GameSeason.SPRING))
+    val homeBills = _homeBills.asStateFlow()
+
+    private val _creditScore = MutableStateFlow(70)
+    val creditScore = _creditScore.asStateFlow()
+
+    private val _tenantLeases = MutableStateFlow<Map<String, TenantLeaseState>>(emptyMap())
+    val tenantLeases = _tenantLeases.asStateFlow()
+
+    private var shiftEventShownThisShift = false
+    private var billCycleNumber = 1
 
     private data class TourWaypoint(
         val x: Float,
@@ -1615,11 +1648,20 @@ class GameViewModel(
         val traits = profile.traitList()
         val ambitiousBonus = if (traits.contains(SimTrait.AMBITIOUS) || profile.aspirationEnum() == SimAspiration.TYCOON) 1.22f else 1.0f
         val nextProg = (profile.workProgress + 16).coerceAtMost(100)
+        if (nextProg >= 48 && !shiftEventShownThisShift && _activeWorkShiftEvent.value == null) {
+            shiftEventShownThisShift = true
+            val event = WORK_SHIFT_EVENTS[(_workStreak.value + profile.careerLevel) % WORK_SHIFT_EVENTS.size]
+            _activeWorkShiftEvent.value = event
+        }
         viewModelScope.launch {
             if (nextProg >= 100) {
-                val pay = ((career.baseSalary + (profile.careerLevel - 1) * 260L) * ambitiousBonus).toLong()
+                val newStreak = _workStreak.value + 1
+                _workStreak.value = newStreak
+                val streakMult = 1.0f + (workStreakBonusPct(newStreak) / 100f)
+                val pay = ((career.baseSalary + (profile.careerLevel - 1) * 260L) * ambitiousBonus * streakMult).toLong()
                 val nextLevel = (profile.careerLevel + 1).coerceAtMost(5)
                 val promoted = nextLevel > profile.careerLevel
+                shiftEventShownThisShift = false
                 repository.updateProfileFields(
                     currentUserId,
                     mapOf(
@@ -1632,7 +1674,8 @@ class GameViewModel(
                     )
                 )
                 _activeActionLabel.value = null
-                val msg = if (promoted) "Terfi aldın! Seviye $nextLevel · +$pay ₺ maaş" else "Mesai bitti! +$pay ₺ maaş kazandın"
+                val streakNote = if (workStreakBonusPct(newStreak) > 0) " · ${workStreakLabel(newStreak)}" else ""
+                val msg = if (promoted) "Terfi aldın! Seviye $nextLevel · +$pay ₺ maaş$streakNote" else "Mesai bitti! +$pay ₺ maaş$streakNote"
                 showToast(msg, "#4F6F61")
             } else {
                 repository.updateProfileFields(
@@ -1641,6 +1684,156 @@ class GameViewModel(
                 )
             }
         }
+    }
+
+    fun resolveWorkShiftEvent(chooseA: Boolean) {
+        val event = _activeWorkShiftEvent.value ?: return
+        _activeWorkShiftEvent.value = null
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val bonusPay = if (chooseA) event.choiceABonusPay else event.choiceBBonusPay
+        val inspGain = if (chooseA) event.choiceAInspiration else event.choiceBInspiration
+        val energyDelta = if (chooseA) event.choiceAEnergyDelta else event.choiceBEnergyDelta
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money + bonusPay),
+                    "inspiration" to (profile.inspiration + inspGain).coerceAtMost(100),
+                    "energy" to (profile.energy + energyDelta).coerceIn(5, 100)
+                )
+            )
+        }
+        val label = if (chooseA) event.choiceALabel else event.choiceBLabel
+        showToast("Mesai kararı: $label (+$inspGain İlham)", "#2E8B57")
+    }
+
+    fun dismissWorkShiftEvent() {
+        _activeWorkShiftEvent.value = null
+    }
+
+    fun runNeighborhoodGig(gig: NeighborhoodGig) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val reqId = gig.requiredShopkeeperId
+        if (reqId != null && (_shopkeeperLoyalty.value[reqId] ?: 0) < gig.minLoyalty) {
+            showToast("${gig.employerName} ile ${gig.minLoyalty} müdavimlik puanı gerekiyor.", "#A84A35")
+            return
+        }
+        if (profile.energy < gig.energyCost) {
+            showToast("Ek iş için biraz dinlenmen gerekiyor (${gig.energyCost} enerji).", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money + gig.pay),
+                    "energy" to (profile.energy - gig.energyCost).coerceAtLeast(5),
+                    "inspiration" to (profile.inspiration + gig.inspirationGain).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + gig.funGain).coerceAtMost(100),
+                    "reputation" to (profile.reputation + 4)
+                )
+            )
+        }
+        _workStreak.value = _workStreak.value + 1
+        if (reqId != null) {
+            val keeper = com.example.data.model.ALL_SHOPKEEPERS.firstOrNull { it.id == reqId }
+            keeper?.let { bumpShopkeeperLoyalty(it, 1) }
+        }
+        showToast("${gig.title} tamamlandı! +${gig.pay} ₺ · +${gig.inspirationGain} İlham", "#2E8B57")
+    }
+
+    fun payHomeBill(bill: HomeBillItem) {
+        if (bill.isPaid) return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.money < bill.amount) {
+            showToast("Bu faturayı ödemek için ₺${bill.amount} gerekiyor.", "#A84A35")
+            return
+        }
+        val updated = _homeBills.value.map { if (it.id == bill.id) it.copy(isPaid = true) else it }
+        _homeBills.value = updated
+        val allPaid = updated.all { it.isPaid }
+        val creditGain = if (allPaid) 5 else 2
+        _creditScore.value = (_creditScore.value + creditGain).coerceAtMost(100)
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money - bill.amount).coerceAtLeast(0L),
+                    "reputation" to (profile.reputation + if (allPaid) 10 else 3)
+                )
+            )
+        }
+        val msg = if (allPaid) {
+            "Süleyman Bey: “Tüm ödemeler tamam, eline sağlık!” (+10 İtibar, +$creditGain Kredi)"
+        } else {
+            "${bill.title} ödendi! (₺${bill.amount})"
+        }
+        showToast(msg, "#2E8B57")
+    }
+
+    fun deferHomeBill(bill: HomeBillItem) {
+        if (bill.isPaid || bill.isDeferred) return
+        _homeBills.value = _homeBills.value.map {
+            if (it.id == bill.id) it.copy(isDeferred = true, dueDaysLeft = it.dueDaysLeft + 2, amount = it.amount + 20L) else it
+        }
+        _creditScore.value = (_creditScore.value - 2).coerceAtLeast(20)
+        showToast("Süleyman Bey: “Olur evladım, 2 gün erteledim (+20 ₺).”", "#D4882A")
+    }
+
+    fun payAllHomeBills() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val total = _homeBills.value.filter { !it.isPaid }.sumOf { it.amount }
+        if (total <= 0L) return
+        if (profile.money < total) {
+            showToast("Tümünü ödemek için ₺$total gerekiyor.", "#A84A35")
+            return
+        }
+        _homeBills.value = _homeBills.value.map { it.copy(isPaid = true) }
+        _creditScore.value = (_creditScore.value + 6).coerceAtMost(100)
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money - total).coerceAtLeast(0L),
+                    "reputation" to (profile.reputation + 10)
+                )
+            )
+        }
+        showToast("Tüm kira & faturalar ödendi! (-₺$total · +10 İtibar)", "#2E8B57")
+    }
+
+    fun changeTenantProfile(estate: RealEstateType, newProfile: TenantProfile) {
+        val current = _tenantLeases.value[estate.name] ?: createDefaultTenantLease(estate)
+        val fresh = createDefaultTenantLease(estate, newProfile).copy(
+            rentRaisedPct = current.rentRaisedPct
+        )
+        _tenantLeases.value = _tenantLeases.value + (estate.name to fresh)
+        showToast("${estate.label} yeni kiracısı: ${fresh.tenantName} (${newProfile.label})", "#2F6E7E")
+    }
+
+    fun repairTenantProperty(estate: RealEstateType) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val lease = _tenantLeases.value[estate.name] ?: return
+        if (profile.money < lease.maintenanceCost) {
+            showToast("Bakım için ₺${lease.maintenanceCost} gerekiyor.", "#A84A35")
+            return
+        }
+        _tenantLeases.value = _tenantLeases.value + (estate.name to applyMaintenanceToLease(lease))
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf("money" to (profile.money - lease.maintenanceCost).coerceAtLeast(0L))
+            )
+        }
+        showToast("${estate.label} bakımı yapıldı! Kiracı memnuniyeti arttı.", "#2E8B57")
+    }
+
+    fun raiseTenantRent(estate: RealEstateType) {
+        val lease = _tenantLeases.value[estate.name] ?: return
+        val updated = applyRentRaiseToLease(lease)
+        _tenantLeases.value = _tenantLeases.value + (estate.name to updated)
+        val warn = if (updated.satisfaction < 45) " Kiracı şikâyetçi!" else ""
+        showToast("${estate.label} kirası +%10 güncellendi (Memnuniyet %${updated.satisfaction}).$warn", "#D4882A")
     }
 
     // --- 3D Touch, Orbit, Zoom & Ray Picking ---
@@ -3341,10 +3534,12 @@ class GameViewModel(
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
         if (profile.isWorking) return
         val career = profile.careerEnum()
+        shiftEventShownThisShift = false
         viewModelScope.launch {
             repository.updateProfileFields(currentUserId, mapOf("isWorking" to true))
             _activeActionLabel.value = "${career.title} mesaisinde"
-            showToast("${career.venueName} mesaisi başladı!", "#4675D8")
+            val tiredNote = if (profile.energy < 22) " (Yorgunsun, mola almayı unutma!)" else ""
+            showToast("${career.venueName} mesaisi başladı!$tiredNote", "#4675D8")
         }
     }
 
@@ -7533,17 +7728,38 @@ class GameViewModel(
     }
 
     fun collectAllPendingIncome() {
-        val pending = _pendingBulkIncome.value
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val season = _gameSeason.value
+        val leaseRentTotal = _ownedRealEstate.value.sumOf { name ->
+            val estate = RealEstateType.entries.firstOrNull { it.name == name } ?: return@sumOf 0L
+            val lease = _tenantLeases.value[name] ?: createDefaultTenantLease(estate)
+            computeTenantDailyRent(estate, lease, season)
+        }
+        val pending = _pendingBulkIncome.value + leaseRentTotal
         if (pending <= 0L) {
             showToast("Toplanacak bekleyen gelir bulunmuyor.", "#8E5C3E")
             return
         }
-        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        // Advance each owned estate's tenant satisfaction & maintenance cycle on collection
+        if (_ownedRealEstate.value.isNotEmpty()) {
+            val nextLeases = _tenantLeases.value.toMutableMap()
+            for (name in _ownedRealEstate.value) {
+                val estate = RealEstateType.entries.firstOrNull { it.name == name } ?: continue
+                val current = nextLeases[name] ?: createDefaultTenantLease(estate)
+                nextLeases[name] = advanceTenantLeaseCycle(current)
+            }
+            _tenantLeases.value = nextLeases
+        }
+        // Refresh home bills cycle if all current bills were paid
+        if (_homeBills.value.all { it.isPaid }) {
+            billCycleNumber++
+            _homeBills.value = buildCycleHomeBills(billCycleNumber, profile.homeTier, season)
+        }
         viewModelScope.launch {
             val newMoney = profile.money + pending
             repository.updateProfileFields(currentUserId, mapOf("money" to newMoney))
             _pendingBulkIncome.value = 0L
-            showToast("Tüm villa kiraları, tarım ve işletme gelirleri toplandı! +₺$pending", "#35B5C4")
+            showToast("Kiralar, tarım ve işletme gelirleri toplandı! +₺$pending", "#35B5C4")
         }
     }
 
@@ -7559,9 +7775,10 @@ class GameViewModel(
             if (!list.contains(type.name)) {
                 list.add(type.name)
                 _ownedRealEstate.value = list
+                _tenantLeases.value = _tenantLeases.value + (type.name to createDefaultTenantLease(type))
             }
             repository.updateProfileFields(currentUserId, mapOf("money" to newMoney, "reputation" to (profile.reputation + 8)))
-            showToast("${type.label} başarıyla satın alındı! +8 İtibar", "#56C24A")
+            showToast("${type.label} satın alındı ve ilk kiracı yerleşti! +8 İtibar", "#56C24A")
         }
     }
 

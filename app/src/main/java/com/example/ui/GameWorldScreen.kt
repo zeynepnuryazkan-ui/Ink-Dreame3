@@ -130,6 +130,7 @@ import com.example.ui.panels.HospitalSheet
 import com.example.ui.panels.IstanbulDistrictMapSheet
 import com.example.ui.panels.ResidentInteractionCard
 import com.example.ui.panels.ShopkeeperCard
+import com.example.ui.panels.WorkShiftDecisionDialog
 import com.example.ui.panels.OfflineWelcomeDialog
 import com.example.ui.panels.PharmacySheet
 import com.example.ui.panels.PublisherMeetingSheet
@@ -229,6 +230,8 @@ fun GameWorldScreen(
     val selectedShopkeeper by viewModel.selectedShopkeeper.collectAsStateWithLifecycle()
     val shopkeeperLoyalty by viewModel.shopkeeperLoyalty.collectAsStateWithLifecycle()
     val claimedShopkeeperTreats by viewModel.claimedShopkeeperTreats.collectAsStateWithLifecycle()
+    val activeWorkShiftEvent by viewModel.activeWorkShiftEvent.collectAsStateWithLifecycle()
+    val workStreak by viewModel.workStreak.collectAsStateWithLifecycle()
     val vehiclePrompt by viewModel.vehiclePrompt.collectAsStateWithLifecycle()
     val courthouseSession by viewModel.courthouseSession.collectAsStateWithLifecycle()
     val visualNovelState by viewModel.visualNovelState.collectAsStateWithLifecycle()
@@ -819,6 +822,7 @@ fun GameWorldScreen(
                             onOpenWritingDesk = { viewModel.openWritingDesk(com.example.data.model.VenueId.STUDIO, null) },
                             onOpenPublishing = { viewModel.openPanel(ActivePanel.PUBLISHING) },
                             onOpenCourthouse = viewModel::openCourthouse,
+                            onOpenExpansion = { viewModel.openPanel(ActivePanel.EXPANSION) },
                             onSignPrenup = viewModel::signPrenupAgreement,
                             onUpgradeHomeTier = viewModel::upgradeHomeTier
                         )
@@ -941,6 +945,15 @@ fun GameWorldScreen(
                     onGreet = { viewModel.greetResident(resident) },
                     onAskTip = { viewModel.askResidentTip(resident) },
                     onGoToShop = viewModel::visitResidentShop
+                )
+            }
+
+            activeWorkShiftEvent?.let { event ->
+                WorkShiftDecisionDialog(
+                    event = event,
+                    workStreak = workStreak,
+                    onSelectChoice = viewModel::resolveWorkShiftEvent,
+                    onDismiss = viewModel::dismissWorkShiftEvent
                 )
             }
 
@@ -1196,6 +1209,9 @@ fun GameWorldScreen(
                 val ownedVehicles by viewModel.ownedVehicles.collectAsStateWithLifecycle()
                 val ownedBusinesses by viewModel.ownedBusinesses.collectAsStateWithLifecycle()
                 val pendingIncome by viewModel.pendingBulkIncome.collectAsStateWithLifecycle()
+                val homeBills by viewModel.homeBills.collectAsStateWithLifecycle()
+                val creditScore by viewModel.creditScore.collectAsStateWithLifecycle()
+                val tenantLeases by viewModel.tenantLeases.collectAsStateWithLifecycle()
                 ExpansionSheet(
                     viewModel = viewModel,
                     season = gameSeason,
@@ -1203,6 +1219,14 @@ fun GameWorldScreen(
                     ownedVehicles = ownedVehicles,
                     ownedBusinesses = ownedBusinesses,
                     pendingIncome = pendingIncome,
+                    playerMoney = profile.money,
+                    playerEnergy = profile.energy,
+                    bills = homeBills,
+                    creditScore = creditScore,
+                    tenantLeases = tenantLeases,
+                    shopkeeperLoyalty = shopkeeperLoyalty,
+                    workStreak = workStreak,
+                    onOpenCourthouse = viewModel::openCourthouse,
                     onClose = viewModel::closePanel
                 )
             }
