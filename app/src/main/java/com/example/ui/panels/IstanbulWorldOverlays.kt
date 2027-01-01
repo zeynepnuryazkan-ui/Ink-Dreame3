@@ -46,6 +46,9 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Percent
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
@@ -57,6 +60,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -119,9 +124,11 @@ fun IstanbulDistrictMapSheet(
 ) {
     BackHandler { onClose() }
     var selectedFilter by remember { mutableStateOf("Tümü") }
+    var searchQuery by remember { mutableStateOf("") }
+    var favorites by remember { mutableStateOf(setOf<String>()) }
 
-    val filteredVenues = remember(venues, selectedFilter) {
-        when (selectedFilter) {
+    val filteredVenues = remember(venues, selectedFilter, searchQuery, favorites) {
+        val base = when (selectedFilter) {
             "Tümü" -> venues
             "Yayınevleri" -> venues.filter { it.isPublisher }
             "Tarihi Gar" -> venues.filter {
@@ -156,6 +163,12 @@ fun IstanbulDistrictMapSheet(
             }
             else -> venues
         }
+        val searched = if (searchQuery.isBlank()) base else base.filter {
+            it.title.contains(searchQuery, ignoreCase = true) ||
+                it.subtitle.contains(searchQuery, ignoreCase = true) ||
+                it.districtLabel.contains(searchQuery, ignoreCase = true)
+        }
+        searched.sortedByDescending { favorites.contains(it.name) }
     }
 
     Box(
@@ -231,6 +244,26 @@ fun IstanbulDistrictMapSheet(
                     }
                 }
 
+                // Search Bar
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ParchmentWarm)
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Mekân, yayınevi veya semt ara...") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = InkNavy) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("map_search_input")
+                    )
+                }
+
                 // Filter chips
                 Row(
                     modifier = Modifier
@@ -303,8 +336,13 @@ fun IstanbulDistrictMapSheet(
                     }
 
                     items(filteredVenues, key = { it.name }) { venue ->
+                        val isFavorite = favorites.contains(venue.name)
                         VenueDirectoryCard(
                             venue = venue,
+                            isFavorite = isFavorite,
+                            onToggleFavorite = {
+                                favorites = if (isFavorite) favorites - venue.name else favorites + venue.name
+                            },
                             onWalkTo = { onWalkTo(venue) },
                             onFastTravel = { onFastTravel(venue) }
                         )
@@ -318,6 +356,8 @@ fun IstanbulDistrictMapSheet(
 @Composable
 private fun VenueDirectoryCard(
     venue: DistrictVenue,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
     onWalkTo: () -> Unit,
     onFastTravel: () -> Unit
 ) {
@@ -419,6 +459,17 @@ private fun VenueDirectoryCard(
                             }
                         }
                     }
+                }
+
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                        contentDescription = "Favoriye Ekle",
+                        tint = if (isFavorite) BrassGold else InkMuted
+                    )
                 }
             }
 
