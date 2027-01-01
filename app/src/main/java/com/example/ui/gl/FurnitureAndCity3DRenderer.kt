@@ -1032,6 +1032,17 @@ class FurnitureAndCity3DRenderer(
                 }
                 shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(venue.x, venue.height + 1.15f, venue.z + venue.depth * 0.18f, sx = venue.width * 0.85f, sy = 1.8f, sz = 2.2f), goldMat, specular = 0.6f)
             }
+            DistrictVenue.CITY_COUNCIL -> {
+                // Civic turquoise dome, marble columns & golden olive-branch emblem spire
+                for (cx in floatArrayOf(-2.7f, -1.25f, 1.25f, 2.7f)) {
+                    shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(venue.x + cx, venue.height * 0.46f, frontZ + 0.40f, sx = 0.44f, sy = venue.height * 0.92f, sz = 0.44f), whiteMat, specular = 0.26f)
+                }
+                val civicTeal = floatArrayOf(0.14f, 0.36f, 0.45f, 1f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(venue.x, venue.height + 0.65f, venue.z, sx = 3.8f, sy = 0.9f, sz = 3.8f), whiteMat, specular = 0.22f)
+                shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(venue.x, venue.height + 1.45f, venue.z, sx = 3.5f, sy = 2.1f, sz = 3.5f), civicTeal, specular = 0.48f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(venue.x, venue.height + 2.85f, venue.z, sx = 0.24f, sy = 0.95f, sz = 0.24f), goldMat, specular = 0.85f, emission = 0.18f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(venue.x, venue.height - 0.85f, frontZ + 0.08f, sx = 4.6f, sy = 0.56f, sz = 0.16f), civicTeal, specular = 0.38f, emission = 0.15f)
+            }
             DistrictVenue.CINEMA -> {
                 // Glowing red/gold cinema marquee canopy + movie posters
                 val glow = 0.45f + abs(sin(timeSec * 3.0f)) * 0.35f
@@ -2644,6 +2655,31 @@ class FurnitureAndCity3DRenderer(
                 } else {
                     shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(2.35f, 0.42f, 0.25f, sx = 0.95f, sy = 0.48f, sz = 1.25f), accentCol, specular = 0.20f)
                 }
+            }
+
+            InteriorKind.CITY_COUNCIL -> {
+                val civicTeal = floatArrayOf(0.14f, 0.36f, 0.45f, 1f)
+                // Ceremonial turquoise council runner rug
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0.0f, 0.036f, 0.0f, sx = 3.2f, sy = 0.028f, sz = 5.6f), civicTeal, specular = 0.12f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0.0f, 0.042f, 0.0f, sx = 2.6f, sy = 0.022f, sz = 4.9f), goldMat, specular = 0.20f)
+
+                // Speaker's council rostrum & gavel desk (-1.95, -1.95)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-1.95f, 0.54f, -1.95f, sx = 2.65f, sy = 1.08f, sz = 0.88f), woodDark, specular = 0.26f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-1.95f, 1.12f, -1.95f, sx = 2.75f, sy = 0.08f, sz = 0.96f), civicTeal, specular = 0.42f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(-1.35f, 1.24f, -1.90f, sx = 0.24f, sy = 0.18f, sz = 0.24f), goldMat, specular = 0.85f)
+
+                // Back-wall council chamber crest & olive emblem plaque
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0.0f, 1.85f, -4.16f, sx = 3.2f, sy = 1.45f, sz = 0.12f), woodDark, specular = 0.20f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(0.0f, 1.85f, -4.08f, rotXDeg = 90f, sx = 0.95f, sy = 0.10f, sz = 0.95f), goldMat, specular = 0.85f, emission = 0.18f)
+
+                // Campaign & petition table (2.20, -0.80)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(2.20f, 0.44f, -0.80f, sx = 1.30f, sy = 0.84f, sz = 1.05f), woodLight, specular = 0.22f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(2.20f, 0.92f, -0.80f, sx = 0.52f, sy = 0.08f, sz = 0.64f), whiteMat, specular = 0.20f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(2.55f, 0.98f, -0.60f, sx = 0.12f, sy = 0.22f, sz = 0.12f), civicTeal, specular = 0.40f)
+
+                // Press & referendum lectern (2.15, 1.45)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(2.15f, 0.55f, 1.45f, sx = 1.10f, sy = 1.06f, sz = 0.78f), woodDark, specular = 0.24f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(2.15f, 1.12f, 1.45f, sx = 0.62f, sy = 0.08f, sz = 0.46f), goldMat, specular = 0.70f)
             }
 
             InteriorKind.PLAYER_HOME -> {

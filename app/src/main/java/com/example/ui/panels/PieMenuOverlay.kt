@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backpack
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material.icons.rounded.ChildCare
@@ -58,6 +60,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.DistrictVenue
+import com.example.data.model.FictionalPolitician
 import com.example.data.model.FurnitureKind
 import com.example.data.model.PlacedFurniture
 import com.example.data.model.PlayerPresence
@@ -71,6 +74,7 @@ import com.example.data.model.VehicleState
 import com.example.data.model.WorldTapTarget
 import com.example.data.model.resolvedActiveRegion
 import com.example.data.model.resolvedHomeRegion
+import com.example.data.model.resolvedWorldMeta
 import com.example.ui.SimInteraction
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.InkNavyDeep
@@ -99,6 +103,10 @@ fun SimsPieActionCard(
     onBuyCoffeeOnlinePlayer: (PlayerPresence) -> Unit = {},
     onVisitOnlinePlayerHome: (PlayerPresence) -> Unit = {},
     onAddFriendOnlinePlayer: (PlayerPresence) -> Unit = {},
+    onChatPolitician: (FictionalPolitician) -> Unit = {},
+    onDebatePolitician: (FictionalPolitician, Boolean) -> Unit = { _, _ -> },
+    onEndorsePolitician: (FictionalPolitician) -> Unit = {},
+    onOpenPolitics: () -> Unit = {},
     activeSpecialDay: SpecialDayTheme = SpecialDayTheme.NONE,
     modifier: Modifier = Modifier
 ) {
@@ -510,6 +518,7 @@ fun SimsPieActionCard(
 
                 is WorldTapTarget.OnlinePlayer -> {
                     val peer = target.player
+                    val worldMeta = peer.resolvedWorldMeta()
                     val activeRegion = peer.resolvedActiveRegion()
                     val homeRegion = peer.resolvedHomeRegion()
                     Row(
@@ -528,6 +537,13 @@ fun SimsPieActionCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = BrassGold
                             )
+                            if (worldMeta.civicRoleLabel.isNotBlank()) {
+                                Text(
+                                    text = "Meclis Unvanı: ${worldMeta.civicRoleLabel}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF8CD5DE)
+                                )
+                            }
                         }
                         IconButton(onClick = onDismiss) {
                             Icon(Icons.Rounded.Close, contentDescription = "Kapat", tint = ParchmentLight)
@@ -550,6 +566,61 @@ fun SimsPieActionCard(
                             onAddFriendOnlinePlayer(peer)
                             onDismiss()
                         }
+                    }
+                }
+
+                is WorldTapTarget.Politician -> {
+                    val pol = target.politician
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(pol.name, style = MaterialTheme.typography.titleMedium, color = ParchmentLight)
+                            Text("${pol.roleTitle} · ${pol.factionLabel}", style = MaterialTheme.typography.labelSmall, color = BrassGold)
+                            Text(pol.bio, style = MaterialTheme.typography.labelSmall, color = ParchmentLight.copy(alpha = 0.85f))
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Kapat", tint = ParchmentLight)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PieButton(Icons.Rounded.Forum, "Sohbet Et", MarmaraTeal, Modifier.weight(1f).testTag("pie_politician_chat_button")) {
+                            onChatPolitician(pol)
+                            onDismiss()
+                        }
+                        PieButton(Icons.Rounded.Handshake, "Destek İste", ModaSage, Modifier.weight(1f).testTag("pie_politician_endorse_button")) {
+                            onEndorsePolitician(pol)
+                            onDismiss()
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PieButton(Icons.Rounded.Campaign, "İnsani Münazara", Terracotta, Modifier.weight(1f).testTag("pie_politician_warm_debate_button")) {
+                            onDebatePolitician(pol, false)
+                            onDismiss()
+                        }
+                        PieButton(Icons.Rounded.AccountBalance, "Veriyle Münazara", BrassGold, Modifier.weight(1f).testTag("pie_politician_data_debate_button"), textDark = true) {
+                            onDebatePolitician(pol, true)
+                            onDismiss()
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenPolitics()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, BrassGold),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BrassGold),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("pie_politician_open_council_button")
+                    ) {
+                        Icon(Icons.Rounded.AccountBalance, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Meclis Konağını Aç", fontWeight = FontWeight.Bold)
                     }
                 }
 

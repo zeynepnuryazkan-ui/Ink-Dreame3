@@ -46,7 +46,8 @@ enum class SimCareer(
     MUSICIAN("Sahne Müzisyeni", "Moda Konser Salonu", 740L, 14, 21, "#7C3E4F"),
     WORKER("Şantiye & Atölye İşçisi", "İş & Teknoloji Plazası", 640L, 8, 17, "#D4882A"),
     GAMER("Gamer & Esporcu", "İş & Teknoloji Plazası", 760L, 13, 22, "#7A42D8"),
-    JUDGE("Hakim (Mahkeme)", "İstanbul Adliyesi", 1180L, 9, 17, "#8C6B32")
+    JUDGE("Hakim (Mahkeme)", "İstanbul Adliyesi", 1180L, 9, 17, "#8C6B32"),
+    POLITICIAN("Halk Temsilcisi & Başkan", "Moda Meclis Konağı", 840L, 9, 18, "#245C73")
 }
 
 data class HomeTierSpec(
@@ -544,6 +545,7 @@ enum class DistrictVenue(
     PHARMACY("Moda Eczanesi", "İlaç, vitamin & hijyen seti", -31.5f, 0.0f, 6.4f, 5.4f, 4.6f, "#2E8B57", "#F6FAF7", "Kadıköy–Moda"),
     WORKPLACE("İş & Teknoloji Plazası", "İşçi, Gamer & Mühendis çalışma ofisleri", 20.0f, 0.0f, 7.8f, 6.4f, 11.2f, "#2B4C7E", "#DCE4EC", "Merkez Bulvar"),
     COURTHOUSE("İstanbul Adliyesi", "Hakim davaları & Mal Ayrılığı sözleşmesi", 30.0f, 0.0f, 8.2f, 6.8f, 8.4f, "#8C6B32", "#EFECE6", "Merkez Bulvar"),
+    CITY_COUNCIL("Moda Meclis Konağı", "Seçimler, kurgusal meclis üyeleri & şehir kararları", 42.4f, 0.0f, 8.0f, 6.4f, 8.8f, "#245C73", "#F4EFE2", "Merkez Bulvar"),
     CINEMA("Moda Sineması", "Vizyon filmleri, patlamış mısır & eğlence", 43.2f, 16.6f, 8.0f, 6.2f, 6.4f, "#8F2438", "#2B2330", "Kadıköy Sahil"),
     HAYDARPASA_STATION("Haydarpaşa & Sirkeci Garı", "Uluslararası ekspres trenler & yurtdışı bilet gişesi", 0.0f, -31.5f, 12.8f, 5.8f, 9.6f, "#8C4A32", "#EFE6D4", "Tarihi Gar")
 }
@@ -1358,6 +1360,7 @@ sealed interface WorldTapTarget {
     data class StreetCat(val cat: StreetCatState) : WorldTapTarget
     data class Vehicle(val vehicle: VehicleState) : WorldTapTarget
     data class OnlinePlayer(val player: PlayerPresence) : WorldTapTarget
+    data class Politician(val politician: FictionalPolitician) : WorldTapTarget
     data object SwimmingPool : WorldTapTarget
 }
 

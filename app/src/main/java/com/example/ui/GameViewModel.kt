@@ -180,6 +180,17 @@ import com.example.data.model.workStreakLabel
 import com.example.data.model.resolveFurnitureCollision
 import com.example.data.model.resolveWallCollision
 import com.example.data.model.wallEdgeWorldCenter
+import com.example.data.model.CampaignPledge
+import com.example.data.model.CityPolicyId
+import com.example.data.model.CivicPoliticsState
+import com.example.data.model.CivicPressHeadline
+import com.example.data.model.FICTIONAL_POLITICIANS
+import com.example.data.model.FictionalPolitician
+import com.example.data.model.adjustedPolicyBillAmount
+import com.example.data.model.discountedPolicyGroceryPrice
+import com.example.data.model.discountedTransportFare
+import com.example.data.model.evaluateMayorElection
+import com.example.data.model.policyRoyaltyMultiplier
 import com.example.data.remote.CloudMultiplayerRepository
 import com.example.data.remote.LanBookSale
 import com.example.ui.audio.VehicleAudioPlayer
@@ -232,7 +243,8 @@ enum class ActivePanel {
     CHARACTER_STUDIO,
     SPECIAL_DAYS,
     TRAIN_TICKET,
-    FOREIGN_PUBLISHER
+    FOREIGN_PUBLISHER,
+    POLITICS
 }
 
 enum class HudDrawerTab(val label: String) {
@@ -752,6 +764,12 @@ class GameViewModel(
 
     private val _tenantLeases = MutableStateFlow<Map<String, TenantLeaseState>>(emptyMap())
     val tenantLeases = _tenantLeases.asStateFlow()
+
+    private val _politicsState = MutableStateFlow(CivicPoliticsState())
+    val politicsState = _politicsState.asStateFlow()
+
+    private val _politicsInitialTab = MutableStateFlow(0)
+    val politicsInitialTab = _politicsInitialTab.asStateFlow()
 
     private var shiftEventShownThisShift = false
     private var billCycleNumber = 1
@@ -2038,6 +2056,11 @@ class GameViewModel(
                 _selectedShopkeeper.value = null
                 _worldTapTarget.value = WorldTapTarget.OnlinePlayer(result.player)
             }
+            is RayPickResult.PickedPolitician -> {
+                _selectedResident.value = null
+                _selectedShopkeeper.value = null
+                _worldTapTarget.value = WorldTapTarget.Politician(result.politician)
+            }
             is RayPickResult.PickedShopkeeper -> {
                 _worldTapTarget.value = null
                 _activeBakkalShop.value = null
@@ -3103,25 +3126,33 @@ class GameViewModel(
                 enterModaVenueInterior(venue)
             }
             DistrictVenue.TEA_GARDEN -> {
+                val greenActive = CityPolicyId.POLICY_GREEN_PARKS in _politicsState.value.activePolicies
+                val inspGain = if (greenActive) 32 else 24
+                val funGain = if (greenActive) 26 else 20
                 viewModelScope.launch {
                     val cost = if (profile.money >= 40L) 40L else 0L
                     repository.updateProfileFields(
                         currentUserId,
                         mapOf(
                             "money" to (profile.money - cost),
-                            "inspiration" to (profile.inspiration + 24).coerceAtMost(100),
-                            "funNeed" to (profile.funNeed + 20).coerceAtMost(100),
+                            "inspiration" to (profile.inspiration + inspGain).coerceAtMost(100),
+                            "funNeed" to (profile.funNeed + funGain).coerceAtMost(100),
                             "socialNeed" to (profile.socialNeed + 18).coerceAtMost(100)
                         )
                     )
-                    showToast("Moda Çay Bahçesi'nde semaver çayı & deniz havası! +24 İlham", "#2F6E7E")
+                    if (greenActive) grantNeedsShields(energyTicks = 2)
+                    showToast("Moda Çay Bahçesi'nde semaver çayı! +$inspGain İlham${if (greenActive) " (Yeşil Yasa +)" else ""}", "#2F6E7E")
                 }
             }
             DistrictVenue.OFFICE -> goToWork()
             DistrictVenue.PARK -> {
+                val greenActive = CityPolicyId.POLICY_GREEN_PARKS in _politicsState.value.activePolicies
+                val funGain = if (greenActive) 36 else 28
+                val engGain = if (greenActive) 22 else 14
                 viewModelScope.launch {
-                    repository.updateProfileFields(currentUserId, mapOf("funNeed" to (profile.funNeed + 28).coerceAtMost(100), "energy" to (profile.energy + 14).coerceAtMost(100)))
-                    showToast("Sahil Parkı'nda temiz hava! +28 Eğlence", "#4F6F61")
+                    repository.updateProfileFields(currentUserId, mapOf("funNeed" to (profile.funNeed + funGain).coerceAtMost(100), "energy" to (profile.energy + engGain).coerceAtMost(100)))
+                    if (greenActive) grantNeedsShields(energyTicks = 2)
+                    showToast("Sahil Parkı'nda temiz hava! +$funGain Eğlence${if (greenActive) " (Yeşil Yasa +)" else ""}", "#4F6F61")
                 }
             }
             DistrictVenue.MARKET -> {
@@ -3141,6 +3172,7 @@ class GameViewModel(
             }
             DistrictVenue.WORKPLACE -> goToWork()
             DistrictVenue.COURTHOUSE -> openCourthouse()
+            DistrictVenue.CITY_COUNCIL -> openPolitics(0)
             DistrictVenue.HOSPITAL -> _activePanel.value = ActivePanel.HOSPITAL
             DistrictVenue.PHARMACY -> _activePanel.value = ActivePanel.PHARMACY
             DistrictVenue.CINEMA -> _activePanel.value = ActivePanel.CINEMA
@@ -4562,8 +4594,10 @@ class GameViewModel(
             showToast("Yazarlık dışındaki meslekler (Yazılım Mühendisliği vb.) telif geliri kazanamaz. Yalnızca mesai maaşı alırsınız!", "#D64545")
             return
         }
-        val payout = ms.pendingRoyalty.toLong()
-        if (payout <= 0L) return
+        val basePayout = ms.pendingRoyalty.toLong()
+        if (basePayout <= 0L) return
+        val grantMult = policyRoyaltyMultiplier(_politicsState.value.activePolicies)
+        val payout = (basePayout * grantMult).toLong().coerceAtLeast(basePayout)
         viewModelScope.launch {
             repository.updateManuscript(
                 ms.id,
@@ -4576,7 +4610,8 @@ class GameViewModel(
                 currentUserId,
                 mapOf("money" to (profile.money + payout))
             )
-            showToast("6 aylık telif hakedişi hesabına yattı: +$payout ₺", "#4F6F61")
+            val bonusTag = if (grantMult > 1.0) " (+%20 Kültür Bursu dahil)" else ""
+            showToast("6 aylık telif hakedişi hesabına yattı$bonusTag: +$payout ₺", "#4F6F61")
         }
     }
 
@@ -4829,13 +4864,20 @@ class GameViewModel(
         val activeRegion = currentActiveRegion()
         val homeRegion = resolveHomeRegion(profile.homeRegionId)
         val furnitureSummary = summarizeHomeFurnitureForPresence(homeFurniture.value)
+        val polState = _politicsState.value
+        val civicTitle = if (profile.careerEnum() == SimCareer.POLITICIAN || polState.mayorElected || polState.supportPoints >= 30) {
+            polState.civicRank.title
+        } else {
+            ""
+        }
         val worldMeta = PresenceWorldMeta(
             activeRegionId = activeRegion.id,
             homeRegionId = homeRegion.id,
             homeTier = profile.homeTier,
             homeFloorStyle = profile.homeFloorStyle,
             homeWallStyle = profile.homeWallStyle,
-            furnitureSummary = furnitureSummary
+            furnitureSummary = furnitureSummary,
+            civicRoleLabel = civicTitle
         )
         val mergedAppearance = embedWorldMetaInAppearanceJson(profile.appearanceJson, worldMeta)
         val venueLabel = when {
@@ -5485,13 +5527,14 @@ class GameViewModel(
     fun boardFerry(route: FerryRoute = FerryRoute.KARAKOY) {
         val ferry = vehicles.firstOrNull { it.kind == VehicleKind.FERRY } ?: return
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile
-        if (profile != null && profile.money < route.fare) {
-            showToast("${route.label} vapur bileti için ${route.fare} ₺ gerekli.", "#A84A35")
+        val actualFare = discountedTransportFare(route.fare, _politicsState.value.activePolicies)
+        if (profile != null && profile.money < actualFare) {
+            showToast("${route.label} vapur bileti için $actualFare ₺ gerekli.", "#A84A35")
             return
         }
         if (profile != null) {
             viewModelScope.launch {
-                repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - route.fare)))
+                repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - actualFare)))
             }
         }
         _worldTapTarget.value = null
@@ -5661,7 +5704,16 @@ class GameViewModel(
         VehicleAudioPlayer.playBoardChime()
         syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
         syncLanPresenceIfNeeded(System.currentTimeMillis(), force = true)
-        showToast("${route.destinationPier} rıhtımına indin! Meydanı yürüyerek gezebilirsin.", "#2F6E7E")
+        if (CityPolicyId.POLICY_SISTER_CITIES in _politicsState.value.activePolicies) {
+            (profileState.value as? ProfileUiState.Ready)?.profile?.let { prof ->
+                viewModelScope.launch {
+                    repository.updateProfileFields(currentUserId, mapOf("money" to (prof.money + 50L), "reputation" to (prof.reputation + 4)))
+                }
+            }
+            showToast("${route.destinationPier} rıhtımına indin! Kardeş Şehir Harcırahı: +50 ₺", "#2F6E7E")
+        } else {
+            showToast("${route.destinationPier} rıhtımına indin! Meydanı yürüyerek gezebilirsin.", "#2F6E7E")
+        }
     }
 
     fun reboardFerryForReturn(route: FerryRoute) {
@@ -5936,7 +5988,8 @@ class GameViewModel(
         val shop = _activeBakkalShop.value ?: return
         val keeper = shop.shopkeeper
         val discountPct = keeper?.let { shopkeeperLoyaltyTier(_shopkeeperLoyalty.value[it.id] ?: 0).discountPct } ?: 0
-        val finalPrice = effectiveUnitShopPrice(product.price, discountPct, _simMinuteOfDay.value, product.icon)
+        val policyPrice = discountedPolicyGroceryPrice(product.price, _politicsState.value.activePolicies)
+        val finalPrice = effectiveUnitShopPrice(policyPrice, discountPct, _simMinuteOfDay.value, product.icon)
         val maxStock = dailyStockLimitForProduct(product, shop.shopId)
         val alreadyBought = _shopPurchasedToday.value[shop.shopId]?.get(product.id) ?: 0
         if (alreadyBought >= maxStock) {
@@ -6029,7 +6082,10 @@ class GameViewModel(
 
         val cartItems = shop.products.mapNotNull { prod ->
             val q = _cartQuantities.value[prod.id] ?: 0
-            if (q > 0) CartLineItem(prod, q) else null
+            if (q > 0) {
+                val adjProd = prod.copy(price = discountedPolicyGroceryPrice(prod.price, _politicsState.value.activePolicies))
+                CartLineItem(adjProd, q)
+            } else null
         }
         if (cartItems.isEmpty()) return
 
@@ -6343,6 +6399,14 @@ class GameViewModel(
                         }
                         else -> Unit
                     }
+                }
+            }
+            InteriorKind.CITY_COUNCIL -> {
+                when (station.kind) {
+                    InteriorStationKind.COUNCIL_PODIUM -> openPolitics(2)
+                    InteriorStationKind.CAMPAIGN_DESK -> openPolitics(0)
+                    InteriorStationKind.PRESS_CORNER -> openPolitics(3)
+                    else -> Unit
                 }
             }
         }
@@ -6948,12 +7012,13 @@ class GameViewModel(
             showToast("${route.cityTitle} seferi için en az ${route.minReputation} İtibar gerekli.", "#A84A35")
             return
         }
-        if (profile.money < route.fare) {
-            showToast("${route.cityTitle} tren bileti için ${route.fare} ₺ gerekli.", "#A84A35")
+        val actualFare = discountedTransportFare(route.fare, _politicsState.value.activePolicies)
+        if (profile.money < actualFare) {
+            showToast("${route.cityTitle} tren bileti için $actualFare ₺ gerekli.", "#A84A35")
             return
         }
         viewModelScope.launch {
-            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - route.fare)))
+            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - actualFare)))
         }
         _worldTapTarget.value = null
         _activeDrawer.value = HudDrawerTab.NONE
@@ -7128,7 +7193,16 @@ class GameViewModel(
         VehicleAudioPlayer.playBoardChime()
         syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
         syncLanPresenceIfNeeded(System.currentTimeMillis(), force = true)
-        showToast("${route.destinationStation} peronuna indin! Meydanı gezebilir, yayınevine girebilirsin.", "#2F6E7E")
+        if (CityPolicyId.POLICY_SISTER_CITIES in _politicsState.value.activePolicies) {
+            (profileState.value as? ProfileUiState.Ready)?.profile?.let { prof ->
+                viewModelScope.launch {
+                    repository.updateProfileFields(currentUserId, mapOf("money" to (prof.money + 50L), "reputation" to (prof.reputation + 5)))
+                }
+            }
+            showToast("${route.destinationStation} peronuna indin! Kardeş Şehir Kültür Harcırahı: +50 ₺", "#2F6E7E")
+        } else {
+            showToast("${route.destinationStation} peronuna indin! Meydanı gezebilir, yayınevine girebilirsin.", "#2F6E7E")
+        }
     }
 
     fun reboardTrainForReturn(route: InternationalTrainRoute) {
@@ -8536,7 +8610,10 @@ class GameViewModel(
         // Refresh home bills cycle if all current bills were paid
         if (_homeBills.value.all { it.isPaid }) {
             billCycleNumber++
-            _homeBills.value = buildCycleHomeBills(billCycleNumber, profile.homeTier, season)
+            val pols = _politicsState.value.activePolicies
+            _homeBills.value = buildCycleHomeBills(billCycleNumber, profile.homeTier, season).map { bill ->
+                bill.copy(amount = adjustedPolicyBillAmount(bill.amount, pols))
+            }
         }
         viewModelScope.launch {
             val newMoney = profile.money + pending
@@ -8678,6 +8755,321 @@ class GameViewModel(
             }
             showToast(day.treatResultMessage, day.accentHex)
         }
+    }
+
+    // --- Fictional Civic Council, Politicians, Elections, Laws & Referendums ---
+
+    fun openPolitics(initialTab: Int = 0) {
+        _worldTapTarget.value = null
+        _activeDrawer.value = HudDrawerTab.NONE
+        _politicsInitialTab.value = initialTab.coerceIn(0, 3)
+        _activePanel.value = ActivePanel.POLITICS
+    }
+
+    fun switchToPoliticianCareer() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf("careerId" to SimCareer.POLITICIAN.name)
+            )
+            syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+            showToast("Yeni kariyer: ${SimCareer.POLITICIAN.title}! Moda Meclis Konağı seni bekliyor.", "#245C73")
+        }
+    }
+
+    fun selectCampaignPledge(pledge: CampaignPledge) {
+        _politicsState.value = _politicsState.value.copy(selectedPledge = pledge)
+        showToast("Seçim vaadin belirlendi: ${pledge.title}", "#245C73")
+    }
+
+    fun holdCampaignRally() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.energy < 14) {
+            showToast("Meydan buluşması için biraz dinlenmen gerekiyor (14 Enerji).", "#A84A35")
+            return
+        }
+        val cur = _politicsState.value
+        val nextSupport = (cur.supportPoints + 16).coerceAtMost(300)
+        val pledge = cur.selectedPledge
+        val headline = CivicPressHeadline(
+            id = "rally_${System.currentTimeMillis()}",
+            title = "${profile.penName}: “${pledge.title}” İle Meydanda!",
+            subtitle = "Moda Sahil Meydanı'nda yapılan kurgusal halk buluşması yoğun ilgi gördü (+16 Destek).",
+            dayNumber = _simDay.value,
+            accentHex = pledge.focusArea.badgeHex
+        )
+        _politicsState.value = cur.copy(
+            supportPoints = nextSupport,
+            treasuryBalance = cur.treasuryBalance + 90L,
+            campaignActive = true,
+            headlines = (listOf(headline) + cur.headlines).take(12)
+        )
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "energy" to (profile.energy - 14).coerceAtLeast(5),
+                    "socialNeed" to (profile.socialNeed + 16).coerceAtMost(100),
+                    "reputation" to (profile.reputation + 8)
+                )
+            )
+        }
+        syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+        showToast("Meydan buluşması tamamlandı! +16 Halk Desteği, +8 İtibar", "#245C73")
+    }
+
+    fun runMayorElection() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val cur = _politicsState.value
+        val endorsements = cur.politicianApprovals.values.count { it >= 45 }
+        val (won, voteShare) = evaluateMayorElection(
+            supportPoints = cur.supportPoints,
+            approvals = cur.politicianApprovals,
+            endorsementsCount = endorsements
+        )
+        val starter = cur.selectedPledge.starterPolicy
+        val nextPolicies = if (won && cur.activePolicies.size < 3) cur.activePolicies + starter else cur.activePolicies
+        val nextSupport = (cur.supportPoints + if (won) 24 else 8).coerceAtMost(300)
+        val headline = CivicPressHeadline(
+            id = "elec_${System.currentTimeMillis()}",
+            title = if (won) {
+                "Seçim Sonucu: ${profile.penName} %$voteShare Oyla Belediye Başkanı!"
+            } else {
+                "Seçim Yarışı: ${profile.penName} %$voteShare Oy Aldı"
+            },
+            subtitle = if (won) {
+                "“${cur.selectedPledge.title}” vaadi meclis çoğunluğunu kazandı; kültür ödeneği açıldı."
+            } else {
+                "Meclis üyelerinden onay ve meydan buluşmasıyla %51 barajına biraz daha yaklaşabilirsin."
+            },
+            dayNumber = _simDay.value,
+            accentHex = if (won) "#C99A4E" else "#A84A35"
+        )
+        _politicsState.value = cur.copy(
+            supportPoints = nextSupport,
+            mayorElected = won || cur.mayorElected,
+            lastElectionWinPct = voteShare,
+            campaignActive = false,
+            activePolicies = nextPolicies,
+            treasuryBalance = cur.treasuryBalance + if (won) 450L else 100L,
+            headlines = (listOf(headline) + cur.headlines).take(12)
+        )
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money + if (won) 600L else 120L),
+                    "reputation" to (profile.reputation + if (won) 25 else 8)
+                )
+            )
+        }
+        syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+        showToast(
+            if (won) "Tebrikler! %$voteShare oyla Moda Belediye Başkanı seçildin (+600 ₺)!" else "Seçimde %$voteShare oy aldın; destek toplayıp tekrar aday ol!",
+            if (won) "#C99A4E" else "#245C73"
+        )
+    }
+
+    fun toggleCityPolicy(policy: CityPolicyId) {
+        val cur = _politicsState.value
+        val active = policy in cur.activePolicies
+        if (active) {
+            _politicsState.value = cur.copy(activePolicies = cur.activePolicies - policy)
+            showToast("${policy.title} yürürlükten kaldırıldı.", "#8E5C3E")
+            return
+        }
+        if (cur.activePolicies.size >= 3) {
+            showToast("Dengeli bütçe için aynı anda en fazla 3 yasa aktif olabilir. Önce birini kaldır.", "#A84A35")
+            return
+        }
+        if (cur.supportPoints < policy.minSupportToPropose && !cur.mayorElected) {
+            showToast("Bu yasa için en az ${policy.minSupportToPropose} Halk Desteği veya Başkanlık gerekiyor.", "#A84A35")
+            return
+        }
+        if (cur.treasuryBalance < policy.treasuryCost) {
+            showToast("Meclis bütçesi yetersiz (Gereken: ${policy.treasuryCost} ₺).", "#A84A35")
+            return
+        }
+        val nextPolicies = cur.activePolicies + policy
+        val headline = CivicPressHeadline(
+            id = "pol_${policy.name}_${System.currentTimeMillis()}",
+            title = "Meclis Kararı: ${policy.title} Kabul Edildi",
+            subtitle = "${policy.effectBadge} etkisi tüm semtte yürürlüğe girdi.",
+            dayNumber = _simDay.value,
+            accentHex = policy.focusArea.badgeHex
+        )
+        _politicsState.value = cur.copy(
+            activePolicies = nextPolicies,
+            treasuryBalance = (cur.treasuryBalance - policy.treasuryCost).coerceAtLeast(0L),
+            supportPoints = (cur.supportPoints + 8).coerceAtMost(300),
+            headlines = (listOf(headline) + cur.headlines).take(12)
+        )
+        if (policy == CityPolicyId.POLICY_UTILITY_RELIEF) {
+            _homeBills.value = _homeBills.value.map { bill ->
+                if (!bill.isPaid) bill.copy(amount = adjustedPolicyBillAmount(bill.amount, nextPolicies)) else bill
+            }
+            _creditScore.value = (_creditScore.value + 3).coerceAtMost(100)
+        }
+        showToast("Yasa geçti: ${policy.title} (${policy.effectBadge})!", "#2E8B57")
+    }
+
+    fun certifyPolicyAtCourthouse(policy: CityPolicyId) {
+        val cur = _politicsState.value
+        if (policy in cur.courthouseCertifiedPolicies) {
+            showToast("${policy.title} zaten İstanbul Adliyesi emsal onayına sahip.", "#8C6B32")
+            return
+        }
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val headline = CivicPressHeadline(
+            id = "court_pol_${System.currentTimeMillis()}",
+            title = "Adliye İncelemesi Tamam: ${policy.title} Hukuka Uygun",
+            subtitle = "İstanbul Adliyesi kurgusal norm denetimi kararı onayladı (+12 Halk Desteği).",
+            dayNumber = _simDay.value,
+            accentHex = "#8C6B32"
+        )
+        _politicsState.value = cur.copy(
+            courthouseCertifiedPolicies = cur.courthouseCertifiedPolicies + policy,
+            supportPoints = (cur.supportPoints + 12).coerceAtMost(300),
+            headlines = (listOf(headline) + cur.headlines).take(12)
+        )
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("reputation" to (profile.reputation + 8)))
+        }
+        showToast("İstanbul Adliyesi kararı onayladı! +12 Destek, +8 İtibar", "#8C6B32")
+    }
+
+    fun chatWithPolitician(politician: FictionalPolitician) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val cur = _politicsState.value
+        val curApp = cur.politicianApprovals[politician.id] ?: 25
+        _politicsState.value = cur.copy(
+            politicianApprovals = cur.politicianApprovals + (politician.id to (curApp + 8).coerceAtMost(100)),
+            supportPoints = (cur.supportPoints + 5).coerceAtMost(300)
+        )
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "socialNeed" to (profile.socialNeed + 14).coerceAtMost(100),
+                    "inspiration" to (profile.inspiration + 8).coerceAtMost(100)
+                )
+            )
+        }
+        showToast("${politician.name}: “${politician.bio}” (+8 Uyum, +5 Destek)", "#245C73")
+    }
+
+    fun debateWithPolitician(politician: FictionalPolitician, useDataArg: Boolean) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val cur = _politicsState.value
+        val gainApp = if (useDataArg) 14 else 10
+        val gainSup = if (useDataArg) 10 else 8
+        val reply = if (useDataArg) politician.debate.dataArgReply else politician.debate.warmArgReply
+        val curApp = cur.politicianApprovals[politician.id] ?: 25
+        val headline = CivicPressHeadline(
+            id = "deb_${politician.id}_${System.currentTimeMillis()}",
+            title = "Meclis Münazarası: ${politician.debate.topic}",
+            subtitle = "${profile.penName} ile ${politician.name} yapıcı fikir alışverişinde bulundu.",
+            dayNumber = _simDay.value,
+            accentHex = politician.focusArea.badgeHex
+        )
+        _politicsState.value = cur.copy(
+            politicianApprovals = cur.politicianApprovals + (politician.id to (curApp + gainApp).coerceAtMost(100)),
+            debatedPoliticiansToday = cur.debatedPoliticiansToday + politician.id,
+            supportPoints = (cur.supportPoints + gainSup).coerceAtMost(300),
+            headlines = (listOf(headline) + cur.headlines).take(12)
+        )
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "inspiration" to (profile.inspiration + 14).coerceAtMost(100),
+                    "reputation" to (profile.reputation + 6)
+                )
+            )
+        }
+        showToast("${politician.name}: $reply", politician.focusArea.badgeHex)
+    }
+
+    fun askPoliticianEndorsement(politician: FictionalPolitician) {
+        val cur = _politicsState.value
+        val curApp = cur.politicianApprovals[politician.id] ?: 25
+        if (curApp < 40) {
+            showToast("${politician.name} ile önce sohbet veya münazara yap (%40 uyum gerekli).", "#A84A35")
+            return
+        }
+        _politicsState.value = cur.copy(
+            supportPoints = (cur.supportPoints + 14).coerceAtMost(300),
+            treasuryBalance = cur.treasuryBalance + 140L
+        )
+        syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+        showToast("${politician.name} seçim kampanyana tam destek verdi! (+14 Destek, +140 ₺ Bütçe)", "#2E8B57")
+    }
+
+    fun castReferendumVote(optionId: String) {
+        val cur = _politicsState.value
+        val prev = cur.playerReferendumChoice
+        val votes = cur.referendumVotes.toMutableMap()
+        if (prev != null) {
+            val prevCnt = (votes[prev]?.toIntOrNull() ?: 1) - 1
+            votes[prev] = prevCnt.coerceAtLeast(0).toString()
+        }
+        val nextCnt = (votes[optionId]?.toIntOrNull() ?: 0) + 1
+        votes[optionId] = nextCnt.toString()
+        val opt = com.example.data.model.ACTIVE_CIVIC_REFERENDUMS.first().options.firstOrNull { it.id == optionId }
+        val headline = CivicPressHeadline(
+            id = "ref_${System.currentTimeMillis()}",
+            title = "Semt Referandumu Oyu Kullanıldı: ${opt?.label ?: "Proje"}",
+            subtitle = "Halk sandığı güncel tercihleri meclis gündemine taşıyor.",
+            dayNumber = _simDay.value,
+            accentHex = "#2F6E7E"
+        )
+        _politicsState.value = cur.copy(
+            referendumVotes = votes,
+            playerReferendumChoice = optionId,
+            supportPoints = (cur.supportPoints + if (prev == null) 6 else 0).coerceAtMost(300),
+            headlines = (listOf(headline) + cur.headlines).take(12)
+        )
+        showToast("Referandum oyun kaydedildi: ${opt?.label ?: optionId}", "#2F6E7E")
+    }
+
+    fun signSisterCityPact(regionId: String) {
+        val cur = _politicsState.value
+        val region = resolveHomeRegion(regionId)
+        if (region.id in cur.sisterCityRegionIds) {
+            showToast("${region.label} ile kardeş şehir anlaşması zaten imzalandı!", "#2F6E7E")
+            return
+        }
+        if (cur.treasuryBalance < 120L) {
+            showToast("Kardeş şehir protokolü için 120 ₺ meclis bütçesi gerekli.", "#A84A35")
+            return
+        }
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val headline = CivicPressHeadline(
+            id = "sis_${region.id}_${System.currentTimeMillis()}",
+            title = "Kardeş Şehir Protokolü: Moda × ${region.shortLabel}",
+            subtitle = "${region.countryBadge} ile ortak kültür festivali ve yazar değişimi başladı.",
+            dayNumber = _simDay.value,
+            accentHex = region.roofHex
+        )
+        _politicsState.value = cur.copy(
+            sisterCityRegionIds = cur.sisterCityRegionIds + region.id,
+            treasuryBalance = cur.treasuryBalance - 120L,
+            supportPoints = (cur.supportPoints + 10).coerceAtMost(300),
+            headlines = (listOf(headline) + cur.headlines).take(12)
+        )
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("reputation" to (profile.reputation + 8)))
+        }
+        showToast("${region.label} Kardeş Şehir oldu! (+10 Destek, +8 İtibar)", "#245C73")
+    }
+
+    fun broadcastCampaignAnnouncement() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val cur = _politicsState.value
+        val msgText = "[MECLİS İLANI] ${profile.penName} (${cur.civicRank.title}): “${cur.selectedPledge.slogan}”"
+        sendChat(msgText)
+        showToast("Kampanya çağrın Moda Meydanı & çevrim içi sohbete duyuruldu!", "#245C73")
     }
 
     private fun showToast(text: String, hex: String = "#1B2A38") {

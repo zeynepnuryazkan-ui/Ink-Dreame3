@@ -6,6 +6,8 @@ import android.opengl.Matrix
 import com.example.data.model.ActiveBuildingInterior
 import com.example.data.model.CameraMode
 import com.example.data.model.DistrictVenue
+import com.example.data.model.FICTIONAL_POLITICIANS
+import com.example.data.model.FictionalPolitician
 import com.example.data.model.FerryDistrictSpot
 import com.example.data.model.FerryResidentSnapshot
 import com.example.data.model.FerryRoute
@@ -132,6 +134,7 @@ sealed interface RayPickResult {
     data class PickedShopkeeper(val shopkeeper: ShopkeeperSpec) : RayPickResult
     data class PickedInteriorStation(val station: InteriorStation) : RayPickResult
     data class PickedOnlinePlayer(val player: PlayerPresence) : RayPickResult
+    data class PickedPolitician(val politician: FictionalPolitician) : RayPickResult
     data object PickedPool : RayPickResult
     data class PickedGround(val x: Float, val z: Float) : RayPickResult
 }
@@ -524,6 +527,41 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             )
         }
 
+        // 4f. Fictional City Council politicians outside Moda Meclis Konağı plaza
+        if (snap.dockedFerryRoute == null && snap.dockedForeignRoute == null) {
+            for (pol in FICTIONAL_POLITICIANS) {
+                val playerNear = hypot(snap.playerX - pol.worldX, snap.playerZ - pol.worldZ) < 3.4f
+                val polAppear = SimAppearanceParams(
+                    skinTone = pol.skinTone,
+                    hairStyle = pol.hairStyle,
+                    hairColor = pol.hairColor,
+                    eyeColor = "#2E241C",
+                    outfitStyle = pol.outfitStyle,
+                    outfitColor = pol.outfitColor,
+                    glassesOn = pol.glassesOn,
+                    genderFrame = pol.genderFrame,
+                    facialHair = pol.facialHair
+                )
+                simRenderer.drawSim(
+                    vpMatrix = vpMatrix,
+                    x = pol.worldX,
+                    y = 0.05f,
+                    z = pol.worldZ,
+                    facingRad = pol.facing,
+                    appearance = polAppear,
+                    walkPhase = snap.timeSec * 1.2f + pol.worldX,
+                    isMoving = false,
+                    isRunning = false,
+                    isSeated = false,
+                    isSleeping = false,
+                    isTalking = playerNear,
+                    timeSec = snap.timeSec,
+                    plumbobColorHex = if (playerNear) "#245C73" else null,
+                    mood = SimMood.INSPIRED
+                )
+            }
+        }
+
         // 5. Active Player Sim with anatomical customization + floating Plumbob
         // (Hidden inside car/taxi cabin; shown standing on upper deck when riding the ferry!)
         val inCarCabin = snap.activeVehicleKind == VehicleKind.CAR || snap.activeVehicleKind == VehicleKind.TAXI
@@ -637,7 +675,7 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             )
         }
 
-        // 3. Host Sim inside visited PLAYER_HOME, or one cozy indoor browsing patron in public venues
+        // 3. Host Sim inside visited PLAYER_HOME, councilor inside CITY_COUNCIL, or one cozy indoor browsing patron
         val host = interior.hostPresence
         if (interior.kind == InteriorKind.PLAYER_HOME && host != null) {
             val hostNear = hypot(snap.playerX + 1.35f, snap.playerZ + 1.15f) < 2.6f
@@ -657,6 +695,34 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 timeSec = snap.timeSec,
                 plumbobColorHex = "#2F6E7E",
                 mood = SimMood.HAPPY
+            )
+        } else if (interior.kind == InteriorKind.CITY_COUNCIL) {
+            val speaker = FICTIONAL_POLITICIANS.first()
+            val nearSpeaker = hypot(snap.playerX + 1.95f, snap.playerZ + 1.25f) < 2.7f
+            simRenderer.drawSim(
+                vpMatrix = vpMatrix,
+                x = -1.95f,
+                y = 0.04f,
+                z = -2.75f,
+                facingRad = 0f,
+                appearance = SimAppearanceParams(
+                    skinTone = speaker.skinTone,
+                    hairStyle = speaker.hairStyle,
+                    hairColor = speaker.hairColor,
+                    outfitStyle = speaker.outfitStyle,
+                    outfitColor = speaker.outfitColor,
+                    glassesOn = speaker.glassesOn,
+                    genderFrame = speaker.genderFrame
+                ),
+                walkPhase = snap.timeSec * 1.3f,
+                isMoving = false,
+                isRunning = false,
+                isSeated = false,
+                isSleeping = false,
+                isTalking = nearSpeaker,
+                timeSec = snap.timeSec,
+                plumbobColorHex = if (nearSpeaker) "#245C73" else null,
+                mood = SimMood.INSPIRED
             )
         } else {
             val patronOffset = sin(snap.timeSec * 0.55f) * 0.45f
@@ -721,6 +787,10 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             if (activeInterior.kind == InteriorKind.PLAYER_HOME && activeInterior.hostPresence != null) {
                 val ht = GlMath.rayIntersectBox(ray, -1.95f, 0f, -1.85f, -0.75f, 2.05f, -0.65f)
                 if (ht != null) return RayPickResult.PickedOnlinePlayer(activeInterior.hostPresence)
+            }
+            if (activeInterior.kind == InteriorKind.CITY_COUNCIL) {
+                val pt = GlMath.rayIntersectBox(ray, -2.55f, 0f, -3.35f, -1.35f, 2.05f, -2.15f)
+                if (pt != null) return RayPickResult.PickedPolitician(FICTIONAL_POLITICIANS.first())
             }
             activeInterior.shopkeeper?.let { keeper ->
                 val kt = GlMath.rayIntersectBox(ray, -2.75f, 0f, -3.25f, -1.55f, 2.05f, -2.05f)
@@ -824,6 +894,24 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             }
         }
         if (bestKeeper != null) return RayPickResult.PickedShopkeeper(bestKeeper)
+
+        // Fictional council politicians in Moda
+        if (snap.dockedFerryRoute == null && snap.dockedForeignRoute == null) {
+            var bestPolT = Float.MAX_VALUE
+            var bestPol: FictionalPolitician? = null
+            for (pol in FICTIONAL_POLITICIANS) {
+                val t = GlMath.rayIntersectBox(
+                    ray,
+                    pol.worldX - 0.62f, 0f, pol.worldZ - 0.62f,
+                    pol.worldX + 0.62f, 2.1f, pol.worldZ + 0.62f
+                )
+                if (t != null && t < bestPolT) {
+                    bestPolT = t
+                    bestPol = pol
+                }
+            }
+            if (bestPol != null) return RayPickResult.PickedPolitician(bestPol)
+        }
 
         // Docked ferry / foreign district strolling & shopping locals
         val residentsForPick = when {

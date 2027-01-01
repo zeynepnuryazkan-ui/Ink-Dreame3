@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bathtub
@@ -136,6 +137,7 @@ import com.example.ui.panels.ShopkeeperCard
 import com.example.ui.panels.WorkShiftDecisionDialog
 import com.example.ui.panels.OfflineWelcomeDialog
 import com.example.ui.panels.PharmacySheet
+import com.example.ui.panels.PoliticsSheet
 import com.example.ui.panels.PublisherMeetingSheet
 import com.example.ui.panels.PublishingSheet
 import com.example.ui.panels.ShowcaseSheet
@@ -246,6 +248,8 @@ fun GameWorldScreen(
     val lastShoppingReceipt by viewModel.lastShoppingReceipt.collectAsStateWithLifecycle()
     val vehiclePrompt by viewModel.vehiclePrompt.collectAsStateWithLifecycle()
     val courthouseSession by viewModel.courthouseSession.collectAsStateWithLifecycle()
+    val politicsState by viewModel.politicsState.collectAsStateWithLifecycle()
+    val politicsInitialTab by viewModel.politicsInitialTab.collectAsStateWithLifecycle()
     val visualNovelState by viewModel.visualNovelState.collectAsStateWithLifecycle()
     val savedCharacters by viewModel.savedCharacters.collectAsStateWithLifecycle()
     val isSavingCharacter by viewModel.isCreatingCharacter.collectAsStateWithLifecycle()
@@ -495,6 +499,25 @@ fun GameWorldScreen(
                                     Icon(Icons.Rounded.Gavel, contentDescription = "İstanbul Adliyesi", tint = BrassGold, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text("Adliye", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            Surface(
+                                onClick = { viewModel.openPolitics(0) },
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xFF245C73),
+                                border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.8f)),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("top_bar_politics_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.AccountBalance, contentDescription = "Moda Meclisi ve Siyaset", tint = BrassGold, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Meclis", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
                                 }
                             }
 
@@ -853,6 +876,7 @@ fun GameWorldScreen(
                             onOpenWritingDesk = { viewModel.openWritingDesk(com.example.data.model.VenueId.STUDIO, null) },
                             onOpenPublishing = { viewModel.openPanel(ActivePanel.PUBLISHING) },
                             onOpenCourthouse = viewModel::openCourthouse,
+                            onOpenPolitics = { viewModel.openPolitics(0) },
                             onOpenExpansion = { viewModel.openPanel(ActivePanel.EXPANSION) },
                             onSignPrenup = viewModel::signPrenupAgreement,
                             onUpgradeHomeTier = viewModel::upgradeHomeTier,
@@ -896,6 +920,10 @@ fun GameWorldScreen(
                     onBuyCoffeeOnlinePlayer = viewModel::buyCoffeeFor,
                     onVisitOnlinePlayerHome = viewModel::visitOnlinePlayerHome,
                     onAddFriendOnlinePlayer = viewModel::sendFriendRequest,
+                    onChatPolitician = viewModel::chatWithPolitician,
+                    onDebatePolitician = viewModel::debateWithPolitician,
+                    onEndorsePolitician = viewModel::askPoliticianEndorsement,
+                    onOpenPolitics = { viewModel.openPolitics(0) },
                     activeSpecialDay = activeSpecialDay,
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -1327,6 +1355,28 @@ fun GameWorldScreen(
                     onSignTranslation = viewModel::signForeignTranslationContract,
                     onOpenDirectPitch = { viewModel.openForeignPublisherMeeting(activeRoute) },
                     onClose = viewModel::closePanel
+                )
+            }
+            ActivePanel.POLITICS -> {
+                PoliticsSheet(
+                    profile = profile,
+                    politicsState = politicsState,
+                    initialTab = politicsInitialTab,
+                    simDay = simDay,
+                    onClose = viewModel::closePanel,
+                    onSwitchToPoliticianCareer = viewModel::switchToPoliticianCareer,
+                    onSelectPledge = viewModel::selectCampaignPledge,
+                    onHoldRally = viewModel::holdCampaignRally,
+                    onRunElection = viewModel::runMayorElection,
+                    onBroadcastCampaign = viewModel::broadcastCampaignAnnouncement,
+                    onTogglePolicy = viewModel::toggleCityPolicy,
+                    onCertifyPolicyAtCourthouse = viewModel::certifyPolicyAtCourthouse,
+                    onOpenCourthouse = viewModel::openCourthouse,
+                    onChatPolitician = viewModel::chatWithPolitician,
+                    onDebatePolitician = viewModel::debateWithPolitician,
+                    onEndorsePolitician = viewModel::askPoliticianEndorsement,
+                    onVoteReferendum = viewModel::castReferendumVote,
+                    onSignSisterCity = viewModel::signSisterCityPact
                 )
             }
             ActivePanel.JEWELER -> Unit

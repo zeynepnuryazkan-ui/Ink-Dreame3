@@ -898,5 +898,62 @@ class GameSystemsTest {
             db.close()
         }
     }
+
+    @Test
+    fun `fictional city council venue, interior stations, and politicians are walkable and non-overlapping`() {
+        val council = com.example.data.model.DistrictVenue.CITY_COUNCIL
+        assertTrue(com.example.data.model.canEnterModaVenueInterior(council))
+        val interior = com.example.data.model.buildInteriorForModaVenue(council, 42.4f, 3.6f, 0f)
+        assertEquals(com.example.data.model.InteriorKind.CITY_COUNCIL, interior.kind)
+        assertTrue(interior.stations.any { it.kind == com.example.data.model.InteriorStationKind.COUNCIL_PODIUM })
+        assertTrue(interior.stations.any { it.kind == com.example.data.model.InteriorStationKind.CAMPAIGN_DESK })
+        assertTrue(interior.stations.any { it.kind == com.example.data.model.InteriorStationKind.PRESS_CORNER })
+
+        // Council building sits east of the N-S cross avenue (x = 33.9..37.7) and clear of Courthouse (25.9..34.1)
+        assertTrue(council.x - council.width * 0.5f > 37.8f)
+
+        // All 5 fictional politicians have unique IDs and stand in the plaza south of buildings
+        val pols = com.example.data.model.FICTIONAL_POLITICIANS
+        assertEquals(5, pols.size)
+        assertEquals(5, pols.map { it.id }.toSet().size)
+        pols.forEach { p ->
+            assertTrue("${p.name} z=${p.worldZ} must stand clear of northern facades", p.worldZ in 3.5f..5.2f)
+        }
+    }
+
+    @Test
+    fun `civic ranks, city policies, mayor election, and civicRoleLabel presence metadata work as designed`() {
+        // Without winning election, support caps rank at COUNCIL_MEMBER
+        assertEquals(com.example.data.model.CivicRank.VOLUNTEER, com.example.data.model.CivicRank.forSupport(10, false))
+        assertEquals(com.example.data.model.CivicRank.NEIGHBORHOOD_REP, com.example.data.model.CivicRank.forSupport(40, false))
+        assertEquals(com.example.data.model.CivicRank.COUNCIL_MEMBER, com.example.data.model.CivicRank.forSupport(250, false))
+        assertEquals(com.example.data.model.CivicRank.MAYOR, com.example.data.model.CivicRank.forSupport(160, true))
+        assertEquals(com.example.data.model.CivicRank.CULTURE_ENVOY, com.example.data.model.CivicRank.forSupport(230, true))
+
+        // City policies apply real fare, grocery, bill, and royalty math
+        val allPolicies = com.example.data.model.CityPolicyId.entries.toSet()
+        assertEquals(70L, com.example.data.model.discountedTransportFare(100L, allPolicies))
+        assertEquals(85L, com.example.data.model.discountedPolicyGroceryPrice(100L, allPolicies))
+        assertEquals(80L, com.example.data.model.adjustedPolicyBillAmount(100L, allPolicies))
+        assertEquals(1.20, com.example.data.model.policyRoyaltyMultiplier(allPolicies), 0.001)
+        assertEquals(1.0, com.example.data.model.policyRoyaltyMultiplier(emptySet()), 0.001)
+
+        // Election threshold requires strong support + endorsements
+        val (lostLow, shareLow) = com.example.data.model.evaluateMayorElection(10, mapOf("a" to 20), 0)
+        assertFalse(lostLow)
+        assertTrue(shareLow < 51)
+        val (wonHigh, shareHigh) = com.example.data.model.evaluateMayorElection(150, mapOf("a" to 80, "b" to 80), 4)
+        assertTrue(wonHigh)
+        assertTrue(shareHigh >= 51)
+
+        // civicRoleLabel roundtrips cleanly in PresenceWorldMeta within 2500 chars
+        val encoded = com.example.data.model.embedWorldMetaInAppearanceJson(
+            "{}",
+            com.example.data.model.PresenceWorldMeta(civicRoleLabel = "Belediye Başkanı")
+        )
+        assertTrue(encoded.length <= 2500)
+        assertEquals("Belediye Başkanı", com.example.data.model.parseWorldMetaFromAppearanceJson(encoded)?.civicRoleLabel)
+    }
 }
+
 

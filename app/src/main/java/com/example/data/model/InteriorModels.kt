@@ -9,6 +9,7 @@ enum class InteriorKind(val label: String) {
     BOOKSTORE_PUBLISHER("Kitabevi & Yayınevi"),
     GALLERY_MUSIC("Galeri & Müzik Dükkânı"),
     CIVIC_SERVICE("Şehir Mekânı"),
+    CITY_COUNCIL("Moda Meclis Konağı"),
     PLAYER_HOME("Yazar Evi")
 }
 
@@ -22,6 +23,9 @@ enum class InteriorStationKind(val defaultAction: String) {
     HOME_SOFA("Koltukta Sohbet Et"),
     HOME_COFFEE_TABLE("Kahve / Çay İkramı"),
     HOME_PIANO_BOOK("Kitaplık & Müzik"),
+    COUNCIL_PODIUM("Meclis Kürsüsünü Aç"),
+    CAMPAIGN_DESK("Kampanya & Vaat Masası"),
+    PRESS_CORNER("Basın & Referandum Köşesi"),
     EXIT_DOOR("Kapıdan Dışarı Çık")
 }
 
@@ -80,7 +84,8 @@ fun canEnterModaVenueInterior(venue: DistrictVenue): Boolean = when (venue) {
     DistrictVenue.PHARMACY,
     DistrictVenue.CINEMA,
     DistrictVenue.WORKPLACE,
-    DistrictVenue.COURTHOUSE -> true
+    DistrictVenue.COURTHOUSE,
+    DistrictVenue.CITY_COUNCIL -> true
     else -> venue.isPublisher
 }
 
@@ -171,6 +176,17 @@ private fun stationsForInteriorKind(
             InteriorCollider(-1.8f, -4.1f, 2.6f, -3.2f),
             InteriorCollider(1.65f, -0.25f, 2.95f, 0.95f)
         )
+
+        InteriorKind.CITY_COUNCIL -> listOf(
+            InteriorStation("${idPrefix}_podium", InteriorStationKind.COUNCIL_PODIUM, "Meclis Kürsüsü", "Yasalar & Oylama", -1.95f, -1.15f, 2.05f),
+            InteriorStation("${idPrefix}_campaign", InteriorStationKind.CAMPAIGN_DESK, "Seçim & Vaat Masası", "Kampanya Yönet", 2.20f, -0.80f, 1.95f),
+            InteriorStation("${idPrefix}_press", InteriorStationKind.PRESS_CORNER, "Basın & Referandum Köşesi", "Manşet & Referandum", 2.15f, 1.45f, 1.95f),
+            exitStation
+        ) to listOf(
+            InteriorCollider(-3.35f, -2.65f, -0.60f, -1.45f),
+            InteriorCollider(1.55f, -1.45f, 2.95f, -0.15f),
+            InteriorCollider(1.55f, 0.85f, 2.85f, 2.05f)
+        )
     }
 }
 
@@ -184,6 +200,7 @@ fun buildInteriorForModaVenue(
         venue == DistrictVenue.BAKKAL || venue == DistrictVenue.MARKET -> InteriorKind.BAKKAL
         venue == DistrictVenue.CAFE -> InteriorKind.CAFE_BAKERY
         venue == DistrictVenue.BOOKSTORE || venue.isPublisher -> InteriorKind.BOOKSTORE_PUBLISHER
+        venue == DistrictVenue.CITY_COUNCIL -> InteriorKind.CITY_COUNCIL
         else -> InteriorKind.CIVIC_SERVICE
     }
     val keeper = if (venue == DistrictVenue.BAKKAL) modaShopkeeper() else null

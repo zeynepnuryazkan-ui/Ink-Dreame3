@@ -211,7 +211,8 @@ data class PresenceWorldMeta(
     val homeTier: Int = 1,
     val homeFloorStyle: String = HomeFloorStyle.OAK_PARQUET.name,
     val homeWallStyle: String = HomeWallStyle.WARM_PLASTER.name,
-    val furnitureSummary: String = ""
+    val furnitureSummary: String = "",
+    val civicRoleLabel: String = ""
 )
 
 fun summarizeHomeFurnitureForPresence(furniture: List<PlacedFurniture>): String {
@@ -240,6 +241,9 @@ fun embedWorldMetaInAppearanceJson(
         put("fl", meta.homeFloorStyle.take(32))
         put("wl", meta.homeWallStyle.take(32))
         put("fs", meta.furnitureSummary.take(120))
+        if (meta.civicRoleLabel.isNotBlank()) {
+            put("cr", meta.civicRoleLabel.take(40))
+        }
     }
     root.put("worldMeta", metaObj)
     return root.toString().take(2500)
@@ -256,7 +260,8 @@ fun parseWorldMetaFromAppearanceJson(appearanceJson: String): PresenceWorldMeta?
             homeTier = wm.optInt("ht", 1).coerceIn(1, 5),
             homeFloorStyle = wm.optString("fl", HomeFloorStyle.OAK_PARQUET.name).ifBlank { HomeFloorStyle.OAK_PARQUET.name },
             homeWallStyle = wm.optString("wl", HomeWallStyle.WARM_PLASTER.name).ifBlank { HomeWallStyle.WARM_PLASTER.name },
-            furnitureSummary = wm.optString("fs", "").take(120)
+            furnitureSummary = wm.optString("fs", "").take(120),
+            civicRoleLabel = wm.optString("cr", "").take(40)
         )
     }.getOrNull()
 }
@@ -269,7 +274,8 @@ fun PlayerPresence.resolvedWorldMeta(): PresenceWorldMeta {
         homeTier = (parsed?.homeTier ?: homeTier).coerceIn(1, 5),
         homeFloorStyle = (parsed?.homeFloorStyle ?: homeFloorStyle).ifBlank { HomeFloorStyle.OAK_PARQUET.name },
         homeWallStyle = (parsed?.homeWallStyle ?: homeWallStyle).ifBlank { HomeWallStyle.WARM_PLASTER.name },
-        furnitureSummary = (parsed?.furnitureSummary ?: homeFurnitureSummary).ifBlank { "" }
+        furnitureSummary = (parsed?.furnitureSummary ?: homeFurnitureSummary).ifBlank { "" },
+        civicRoleLabel = parsed?.civicRoleLabel.orEmpty()
     )
 }
 

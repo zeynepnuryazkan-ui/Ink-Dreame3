@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Backpack
 import androidx.compose.material.icons.rounded.Balance
@@ -320,6 +321,7 @@ fun SimsDrawerPanel(
     onOpenWritingDesk: () -> Unit = {},
     onOpenPublishing: () -> Unit = {},
     onOpenCourthouse: () -> Unit = {},
+    onOpenPolitics: () -> Unit = {},
     onOpenExpansion: () -> Unit = {},
     onSignPrenup: () -> Unit = {},
     onUpgradeHomeTier: () -> Unit = {},
@@ -532,6 +534,20 @@ fun SimsDrawerPanel(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text("İstanbul Adliyesi · Dava Gör & Karar Ver", fontWeight = FontWeight.Bold)
                                     }
+                                }
+                                OutlinedButton(
+                                    onClick = { onClose(); onOpenPolitics() },
+                                    border = BorderStroke(1.dp, Color(0xFF245C73)),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = InkNavy),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("career_open_politics_button")
+                                ) {
+                                    Icon(Icons.Rounded.AccountBalance, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color(0xFF245C73))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Moda Meclisi · Kampanya & Yasalar", fontWeight = FontWeight.Bold)
                                 }
                                 OutlinedButton(
                                     onClick = { onClose(); onOpenExpansion() },
