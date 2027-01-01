@@ -1,0 +1,6 @@
+{
+  "name": "Ink & Dreams",
+  "description": "İstanbul Kadıköy–Moda açık dünyasında gerçekçi yazarlık, yayıncılık, arkadaşlık ve evlilik yaşam simülasyonu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

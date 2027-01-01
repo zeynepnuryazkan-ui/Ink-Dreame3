@@ -1,0 +1,12 @@
+# Netlify configuration for client-side routing (SPA) and build settings.
+# Note: This workspace is the native Android (Kotlin/Jetpack Compose) version of Ink & Dreams.
+# These settings apply when deploying a companion static web build (e.g., React/Vite) to Netlify.
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

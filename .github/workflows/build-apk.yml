@@ -1,0 +1,197 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Prepare Android SDK 37
+        run: |
+          ANDROID_SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$ANDROID_SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK" >> "$GITHUB_ENV"
+          SDKMANAGER="$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0" || \
+            "$SDKMANAGER" "platforms;android-37" "build-tools;36.0.0" || \
+            "$SDKMANAGER" "platforms;android-37.0" "build-tools;36.0.0" || \
+            "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" || true
+          if [ -d "$ANDROID_SDK/platforms/android-37.0" ] && [ ! -e "$ANDROID_SDK/platforms/android-37" ]; then
+            ln -s android-37.0 "$ANDROID_SDK/platforms/android-37"
+          fi
+
+      - name: Cache CI debug keystore
+        uses: actions/cache@v5
+        with:
+          path: debug.keystore
+          key: ci-debug-keystore-v1
+
+      - name: Ensure debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "Restoring debug.keystore from DEBUG_KEYSTORE_BASE64 secret"
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+          elif [ -f debug.keystore.base64 ]; then
+            echo "Restoring debug.keystore from repository debug.keystore.base64"
+            base64 -d debug.keystore.base64 > debug.keystore
+          elif [ -f debug.keystore ]; then
+            echo "Using cached debug.keystore"
+          else
+            echo "Generating CI debug.keystore (cached for future runs)"
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -alias androiddebugkey \
+              -storepass android \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Install Gradle 9.3.1
+        run: |
+          curl -sSL "https://services.gradle.org/distributions/gradle-9.3.1-bin.zip" -o /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /tmp
+          echo "/tmp/gradle-9.3.1/bin" >> "$GITHUB_PATH"
+
+      - name: Ensure google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          gradle_text = Path("app/build.gradle.kts").read_text(encoding="utf-8")
+          m = re.search(r'applicationId\s*=\s*"([^"]+)"', gradle_text)
+          app_id = m.group(1) if m else ""
+          print(f"Detected applicationId: {app_id}")
+
+          def is_valid_for_app(raw: str) -> bool:
+              try:
+                  data = json.loads(raw)
+              except Exception:
+                  return False
+              clients = data.get("client") or []
+              if not app_id:
+                  return bool(clients)
+              for c in clients:
+                  pkg = (c.get("client_info") or {}).get("android_client_info", {}).get("package_name")
+                  if pkg == app_id:
+                      return True
+              return False
+
+          gs_path = Path("app/google-services.json")
+          fallback_res = Path("app/src/debug/res/values/default_web_client_id_fallback.xml")
+          if gs_path.is_file() and is_valid_for_app(gs_path.read_text(encoding="utf-8", errors="ignore")):
+              print("Using valid repository app/google-services.json")
+              fallback_res.unlink(missing_ok=True)
+          else:
+              restored = False
+              secret_json = os.environ.get("GOOGLE_SERVICES_JSON", "").strip()
+              if secret_json:
+                  if is_valid_for_app(secret_json):
+                      gs_path.write_text(secret_json, encoding="utf-8")
+                      print("Restored matching app/google-services.json from GOOGLE_SERVICES_JSON secret")
+                      restored = True
+                  else:
+                      try:
+                          json.loads(secret_json)
+                          print(f"::warning::GOOGLE_SERVICES_JSON secret is valid JSON, but does not contain package_name '{app_id}'")
+                      except Exception:
+                          print("::warning::GOOGLE_SERVICES_JSON secret is NOT valid JSON — paste the full JSON content of app/google-services.json (starting with '{'), not the file path")
+              if not restored:
+                  secret_b64 = os.environ.get("GOOGLE_SERVICES_JSON_BASE64", "").strip()
+                  if secret_b64:
+                      try:
+                          decoded = base64.b64decode(secret_b64).decode("utf-8")
+                          if is_valid_for_app(decoded):
+                              gs_path.write_text(decoded, encoding="utf-8")
+                              print("Restored matching app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret")
+                              restored = True
+                      except Exception as exc:
+                          print(f"::warning::Failed to decode GOOGLE_SERVICES_JSON_BASE64: {exc}")
+              if restored:
+                  fallback_res.unlink(missing_ok=True)
+              else:
+                  if gs_path.is_file():
+                      print("::warning::Removing mismatched/invalid app/google-services.json so MissingGoogleServicesStrategy.WARN allows build")
+                      gs_path.unlink()
+                  else:
+                      print("::warning::app/google-services.json not present; building with MissingGoogleServicesStrategy.WARN")
+                  fallback_res.parent.mkdir(parents=True, exist_ok=True)
+                  fallback_res.write_text(
+                      '<?xml version="1.0" encoding="utf-8"?>\n'
+                      '<resources>\n'
+                      '    <string name="default_web_client_id" translatable="false"></string>\n'
+                      '</resources>\n',
+                      encoding="utf-8",
+                  )
+                  print("::warning::Created temporary empty default_web_client_id fallback for CI compilation (add GOOGLE_SERVICES_JSON secret to enable Google Sign-In in CI builds)")
+          PY
+
+      - name: Ensure .env.example
+        run: |
+          if [ ! -f .env.example ]; then
+            echo "Creating fallback .env.example for Secrets Gradle Plugin"
+            printf 'FIREBASE_APPCHECK_DEBUG_TOKEN=""\nGEMINI_API_KEY=""\n' > .env.example
+          fi
+
+      - name: Build Debug APK
+        run: |
+          set -o pipefail
+          GRADLE_CMD="gradle"
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            GRADLE_CMD="./gradlew"
+          fi
+          if ! "$GRADLE_CMD" :app:assembleDebug \
+            --no-daemon \
+            --no-configuration-cache \
+            --max-workers=2 \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8" \
+            2>&1 | tee /tmp/gradle.log; then
+            echo "=== REAL ERROR SUMMARY ==="
+            grep -E "^FAILURE:|^\* What went wrong:|^\* Exception is:|Execution failed for task|^> (Could not|A problem|Failed|Compilation error)|^e: |ERROR:|Caused by:|OutOfMemoryError" /tmp/gradle.log | tail -n 30 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            echo "=== LAST 60 LOG LINES ==="
+            tail -n 60 /tmp/gradle.log
+            echo "=== END ERROR SUMMARY ==="
+            exit 1
+          fi
+
+      - name: Upload Gradle error log
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: gradle-error-log
+          path: /tmp/gradle.log
+          if-no-files-found: ignore
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: Ink-And-Dreams-Debug-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

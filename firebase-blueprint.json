@@ -1,0 +1,199 @@
+{
+  "entities": {
+    "CloudUserProfile": {
+      "title": "CloudUserProfile",
+      "description": "Private synced writer profile for cross-platform Android and Web continuity (zero PII exposed to other users).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "fullName": { "type": "string", "description": "Writer character full name." },
+        "penName": { "type": "string", "description": "Writer pen name." },
+        "money": { "type": "integer", "description": "Current TL balance." },
+        "reputation": { "type": "integer", "description": "Literary reputation score." },
+        "readers": { "type": "integer", "description": "Total audience reader count." },
+        "background": { "type": "string", "description": "LiteraryBackground enum name." },
+        "spouseName": { "type": "string", "description": "Spouse display name if married." },
+        "homeTier": { "type": "integer", "description": "House upgrade tier (1-5)." },
+        "posX": { "type": "number", "description": "Last saved world X position." },
+        "posZ": { "type": "number", "description": "Last saved world Z position." },
+        "facing": { "type": "number", "description": "Last saved facing angle in radians." },
+        "appearanceJson": { "type": "string", "description": "Serialized 3D character appearance JSON (<= 2500 chars)." },
+        "platform": { "type": "string", "enum": ["ANDROID", "WEB", "IOS"], "description": "Last active platform." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "fullName", "penName", "createdAt", "updatedAt"]
+    },
+    "CloudManuscript": {
+      "title": "CloudManuscript",
+      "description": "Private synced book manuscript owned by a writer.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "title": { "type": "string", "description": "Book title." },
+        "authorName": { "type": "string", "description": "Author pen name." },
+        "genre": { "type": "string", "description": "Literary genre." },
+        "synopsis": { "type": "string", "description": "Short synopsis." },
+        "chapterText": { "type": "string", "description": "Written manuscript draft content." },
+        "wordCount": { "type": "integer", "description": "Total word count." },
+        "quality": { "type": "integer", "description": "Editorial quality score (0-100)." },
+        "publisherMode": { "type": "string", "description": "PublisherMode enum name." },
+        "publisherName": { "type": "string", "description": "Publishing house name." },
+        "royaltyRate": { "type": "integer", "description": "Royalty percentage (0-100)." },
+        "advanceAmount": { "type": "integer", "description": "Signed advance amount in TL." },
+        "printRun": { "type": "integer", "description": "Total printed copies." },
+        "unitPrice": { "type": "integer", "description": "Cover price in TL." },
+        "isbn": { "type": "string", "description": "Assigned ISBN." },
+        "stage": { "type": "string", "description": "PublishingStage enum name." },
+        "stageProgress": { "type": "integer", "description": "Current stage progress (0-100)." },
+        "copiesSold": { "type": "integer", "description": "Total copies sold." },
+        "totalRevenue": { "type": "integer", "description": "Total royalty revenue earned in TL." },
+        "contractYears": { "type": "integer", "description": "Contract duration in years." },
+        "edition": { "type": "integer", "description": "Current print edition number." },
+        "coverHex": { "type": "string", "description": "Cover accent color hex string." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "title", "stage", "createdAt", "updatedAt"]
+    },
+    "PlayerPresence": {
+      "title": "PlayerPresence",
+      "description": "Public non-PII live avatar position and style shared across Android APK and Web/iPhone players.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "penName": { "type": "string", "description": "Public writer display name." },
+        "onlineActive": { "type": "boolean", "description": "Whether player is actively online in the world." },
+        "posX": { "type": "number", "description": "Live world X coordinate." },
+        "posZ": { "type": "number", "description": "Live world Z coordinate." },
+        "facing": { "type": "number", "description": "Facing yaw angle in radians." },
+        "venueName": { "type": "string", "description": "Nearest Istanbul district or venue name." },
+        "seatedTyping": { "type": "boolean", "description": "True when seated at writing desk." },
+        "skinTone": { "type": "string", "description": "Avatar skin hex color." },
+        "hairStyle": { "type": "string", "description": "Avatar hair style key." },
+        "hairColor": { "type": "string", "description": "Avatar hair hex color." },
+        "outfitStyle": { "type": "string", "description": "Avatar outfit style key." },
+        "outfitColor": { "type": "string", "description": "Avatar outfit hex color." },
+        "glassesOn": { "type": "boolean", "description": "Whether glasses are visible." },
+        "spouseName": { "type": "string", "description": "Public spouse display name if married." },
+        "genderFrame": { "type": "string", "description": "Avatar body frame key (FEMININE, MASCULINE, ANDROGYNOUS)." },
+        "facialHair": { "type": "string", "description": "Avatar facial hair key." },
+        "appearanceJson": { "type": "string", "description": "Full 3D appearance JSON for identical multiplayer rendering." },
+        "platform": { "type": "string", "enum": ["ANDROID", "WEB", "IOS"], "description": "Client platform badge." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server heartbeat timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "penName", "onlineActive", "posX", "posZ", "facing", "venueName", "platform", "updatedAt"]
+    },
+    "CloudSavedCharacter": {
+      "title": "CloudSavedCharacter",
+      "description": "Private synced custom 3D character slot belonging to an account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "slotName": { "type": "string", "description": "Character slot display name." },
+        "fullName": { "type": "string", "description": "Character full name." },
+        "penName": { "type": "string", "description": "Character pen/display name." },
+        "gender": { "type": "string", "description": "Gender identity key." },
+        "bodyFrame": { "type": "string", "description": "Body frame key." },
+        "clothingPreference": { "type": "string", "description": "Clothing preference key." },
+        "background": { "type": "string", "description": "Background key." },
+        "aspiration": { "type": "string", "description": "Aspiration key." },
+        "careerId": { "type": "string", "description": "Career key." },
+        "personalityTraits": { "type": "string", "description": "Comma-separated personality trait keys." },
+        "appearanceJson": { "type": "string", "description": "Serialized 3D appearance JSON (<= 2500 chars)." },
+        "isActive": { "type": "boolean", "description": "Whether this character is currently active." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "slotName", "fullName", "penName", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Public immutable square chat message shared between Android and Web players in Moda Meydanı.",
+      "type": "object",
+      "properties": {
+        "channelId": { "type": "string", "enum": ["moda_square"], "description": "Chat channel identifier." },
+        "senderId": { "type": "string", "description": "Firebase Auth UID of sender." },
+        "senderName": { "type": "string", "description": "Sender pen name." },
+        "text": { "type": "string", "description": "Message text (1-280 chars)." },
+        "messageKind": { "type": "string", "enum": ["CHAT", "EVENT"], "description": "Message kind." },
+        "senderPlatform": { "type": "string", "enum": ["ANDROID", "WEB", "IOS"], "description": "Sender platform badge." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["channelId", "senderId", "senderName", "text", "messageKind", "createdAt"]
+    },
+    "ShowcaseBook": {
+      "title": "ShowcaseBook",
+      "description": "Published book displayed in the shared bookstore showcase across Android and Web.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of author." },
+        "title": { "type": "string", "description": "Published book title." },
+        "authorName": { "type": "string", "description": "Author pen name." },
+        "publisherName": { "type": "string", "description": "Publisher house name." },
+        "genre": { "type": "string", "description": "Genre label." },
+        "synopsis": { "type": "string", "description": "Book synopsis." },
+        "isbn": { "type": "string", "description": "ISBN code." },
+        "quality": { "type": "integer", "description": "Quality score (0-100)." },
+        "unitPrice": { "type": "integer", "description": "Unit price in TL." },
+        "copiesSold": { "type": "integer", "description": "Total copies sold." },
+        "listedActive": { "type": "boolean", "description": "Whether listed publicly in the showcase." },
+        "coverHex": { "type": "string", "description": "Book cover hex color." },
+        "authorPlatform": { "type": "string", "enum": ["ANDROID", "WEB", "IOS"], "description": "Platform where published." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "title", "authorName", "listedActive", "createdAt", "updatedAt"]
+    },
+    "SocialEvent": {
+      "title": "SocialEvent",
+      "description": "Multiplayer friend request, coffee gift, or marriage proposal shared between two signed-in players.",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string" },
+        "fromName": { "type": "string" },
+        "toUid": { "type": "string" },
+        "toName": { "type": "string" },
+        "participantUids": { "type": "array", "items": { "type": "string" } },
+        "eventType": { "type": "string", "enum": ["FRIEND_REQUEST", "COFFEE_GIFT", "MARRIAGE_PROPOSAL"] },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "DECLINED"] },
+        "ringName": { "type": "string" },
+        "venueName": { "type": "string" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fromUid", "fromName", "toUid", "toName", "participantUids", "eventType", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/CloudUserProfile" },
+      "description": "Private synced writer profile keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/manuscripts/{manuscriptId}": {
+      "schema": { "$ref": "#/entities/CloudManuscript" },
+      "description": "Private synced manuscripts belonging to the authenticated writer."
+    },
+    "/users/{userId}/characters/{characterId}": {
+      "schema": { "$ref": "#/entities/CloudSavedCharacter" },
+      "description": "Private synced multi-character slots belonging to the authenticated user."
+    },
+    "/presence/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerPresence" },
+      "description": "Shared live avatar presence for cross-platform Android and Web players."
+    },
+    "/chat_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Shared Moda Meydanı chat channel for cross-platform players."
+    },
+    "/showcase_books/{bookId}": {
+      "schema": { "$ref": "#/entities/ShowcaseBook" },
+      "description": "Shared published book showcase visible to all signed-in writers."
+    },
+    "/social_events/{eventId}": {
+      "schema": { "$ref": "#/entities/SocialEvent" },
+      "description": "Shared multiplayer social requests and proposals scoped to participants."
+    }
+  }
+}

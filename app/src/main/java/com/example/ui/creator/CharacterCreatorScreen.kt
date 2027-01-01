@@ -1,0 +1,793 @@
+package com.example.ui.creator
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.ZoomOut
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.data.model.BodyFrame
+import com.example.data.model.ClothingPreference
+import com.example.data.model.GenderIdentity
+import com.example.data.model.LiteraryBackground
+import com.example.data.model.PlayerProfile
+import com.example.data.model.SavedCharacter
+import com.example.data.model.SimAspiration
+import com.example.data.model.SimCareer
+import com.example.data.model.SimTrait
+import com.example.data.model.StudioCameraPreset
+import com.example.data.model.StudioPoseAnimation
+import com.example.data.model.buildPresetAppearances
+import com.example.data.model.buildReferenceFashionIconAppearance
+import com.example.data.model.toAppearanceParams
+import com.example.ui.gl.CharacterCreatorGLView
+import com.example.ui.gl.SimAppearanceParams
+import com.example.ui.theme.BrassGold
+import com.example.ui.theme.InkMuted
+import com.example.ui.theme.InkNavy
+import com.example.ui.theme.MarmaraTeal
+import com.example.ui.theme.ModaSage
+import com.example.ui.theme.ParchmentBorder
+import com.example.ui.theme.ParchmentLight
+import com.example.ui.theme.ParchmentWarm
+import com.example.ui.theme.SurfaceWhite
+import com.example.ui.theme.Terracotta
+import com.example.ui.world.parseHexColor
+
+private enum class StudioTab(val title: String) {
+    IDENTITY("Kimlik"),
+    FACE("Yüz"),
+    HAIR("Saç"),
+    BODY("Vücut"),
+    WARDROBE("Kıyafet & Takı")
+}
+
+@Composable
+fun CharacterCreatorScreen(
+    currentUserId: String,
+    initialDisplayName: String,
+    initialGender: GenderIdentity = GenderIdentity.WOMAN,
+    isSaving: Boolean,
+    errorText: String?,
+    onCreateProfile: (PlayerProfile) -> Unit,
+    editingProfile: PlayerProfile? = null,
+    isEditMode: Boolean = false,
+    savedCharacters: List<SavedCharacter> = emptyList(),
+    onCancelEdit: (() -> Unit)? = null,
+    onSwitchCharacter: ((String) -> Unit)? = null,
+    onCreateNewSlot: ((PlayerProfile) -> Unit)? = null,
+    onDeleteCharacterSlot: ((String) -> Unit)? = null
+) {
+    if (isEditMode && onCancelEdit != null) {
+        BackHandler { onCancelEdit() }
+    }
+
+    val presets = remember { buildPresetAppearances() }
+    val initGender = remember(editingProfile, initialGender) {
+        editingProfile?.let { p ->
+            GenderIdentity.entries.firstOrNull { it.name == p.gender } ?: initialGender
+        } ?: initialGender
+    }
+    val isInitialMan = initGender == GenderIdentity.MAN
+    val defaultName = remember(editingProfile, initialDisplayName, initGender) {
+        when {
+            editingProfile != null && editingProfile.fullName.isNotBlank() -> editingProfile.fullName
+            initialDisplayName.isNotBlank() && initialDisplayName != "Yazar" -> initialDisplayName.take(40)
+            isInitialMan -> "Kerem Kaya"
+            else -> "Elif Yılmaz"
+        }
+    }
+
+    var fullName by remember(editingProfile?.id, initGender) { mutableStateOf(defaultName) }
+    var penName by remember(editingProfile?.id, initGender) {
+        mutableStateOf(
+            editingProfile?.penName?.ifBlank { defaultName }
+                ?: fullName.split(" ").firstOrNull().orEmpty().ifBlank { if (isInitialMan) "Kerem" else "Elif" }
+        )
+    }
+    var gender by remember(editingProfile?.id, initGender) { mutableStateOf(initGender) }
+    var clothingPreference by remember(editingProfile?.id, initGender) {
+        mutableStateOf(
+            editingProfile?.let { p ->
+                ClothingPreference.entries.firstOrNull { it.name == p.clothingPreference }
+            } ?: when (initGender) {
+                GenderIdentity.MAN -> ClothingPreference.MASCULINE
+                GenderIdentity.WOMAN -> ClothingPreference.FEMININE
+                else -> ClothingPreference.EVERYTHING
+            }
+        )
+    }
+    var background by remember(editingProfile?.id) {
+        mutableStateOf(
+            editingProfile?.let { p -> LiteraryBackground.entries.firstOrNull { it.name == p.background } }
+                ?: LiteraryBackground.ROMANCI
+        )
+    }
+    var aspiration by remember(editingProfile?.id) {
+        mutableStateOf(
+            editingProfile?.let { p -> SimAspiration.entries.firstOrNull { it.name == p.aspiration } }
+                ?: SimAspiration.BESTSELLER
+        )
+    }
+    var career by remember(editingProfile?.id) {
+        mutableStateOf(
+            editingProfile?.let { p -> SimCareer.entries.firstOrNull { it.name == p.careerId } }
+                ?: SimCareer.WRITER
+        )
+    }
+    var selectedTraits by remember(editingProfile?.id) {
+        mutableStateOf(
+            editingProfile?.traitList()?.ifEmpty { null }
+                ?: listOf(SimTrait.CREATIVE, SimTrait.SOCIAL_BUTTERFLY, SimTrait.ROMANTIC)
+        )
+    }
+
+    var appear by remember(editingProfile?.id, initGender) {
+        mutableStateOf(
+            editingProfile?.toAppearanceParams() ?: when (initGender) {
+                GenderIdentity.MAN -> presets[1].appearance
+                GenderIdentity.NON_BINARY, GenderIdentity.FLUID -> buildReferenceFashionIconAppearance().copy(
+                    genderFrame = BodyFrame.ANDROGYNOUS.name
+                )
+                GenderIdentity.WOMAN -> buildReferenceFashionIconAppearance()
+            }
+        )
+    }
+
+    var selectedTab by remember { mutableStateOf(StudioTab.IDENTITY) }
+    var cameraPreset by remember { mutableStateOf(StudioCameraPreset.FULL_BODY) }
+    var cameraPresetTick by remember { mutableIntStateOf(0) }
+    var cameraZoom by remember { mutableFloatStateOf(1.0f) }
+    var poseAnimation by remember { mutableStateOf(StudioPoseAnimation.IDLE) }
+
+    fun buildResultProfile(): PlayerProfile {
+        val base = editingProfile ?: PlayerProfile(
+            userId = currentUserId,
+            careerLevel = 1,
+            money = background.startMoney,
+            hunger = 90,
+            energy = 94,
+            inspiration = 84,
+            hygiene = 90,
+            funNeed = 82,
+            socialNeed = 80,
+            reputation = background.startReputation,
+            readers = 30,
+            posX = 0.0,
+            posZ = 5.5,
+            facing = 0.0
+        )
+        val cleanFull = fullName.trim().ifBlank { "Elif Yılmaz" }
+        val cleanPen = penName.trim().ifBlank { cleanFull }
+        return base.copy(
+            userId = currentUserId,
+            fullName = cleanFull,
+            penName = cleanPen,
+            gender = gender.name,
+            bodyFrame = appear.genderFrame,
+            clothingPreference = clothingPreference.name,
+            facialHair = appear.facialHair,
+            background = background.name,
+            aspiration = aspiration.name,
+            personalityTraits = selectedTraits.joinToString(",") { it.name },
+            careerId = career.name,
+            bodyHeight = appear.bodyHeight,
+            bodyBuild = appear.bodyBuild,
+            shoulderWidth = appear.shoulderWidth,
+            faceRoundness = appear.faceRoundness,
+            skinTone = appear.skinTone,
+            hairStyle = appear.hairStyle,
+            hairColor = appear.hairColor,
+            eyeColor = appear.eyeColor,
+            outfitStyle = appear.outfitStyle,
+            outfitColor = appear.outfitColor,
+            glassesOn = appear.glassesOn,
+            appearanceJson = appear.toJsonString(),
+            updatedAtMs = System.currentTimeMillis()
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ParchmentLight)
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Real OpenGL ES 3D Sims 4 Character Studio Viewport (360° orbit + pitch + pinch zoom + animations)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(310.dp)
+        ) {
+            CharacterCreatorGLView(
+                appearance = appear,
+                cameraPreset = cameraPreset,
+                cameraPresetTick = cameraPresetTick,
+                cameraZoom = cameraZoom,
+                poseAnimation = poseAnimation,
+                onZoomChanged = { cameraZoom = it },
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // Header bar (Title + optional Back button in edit mode)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(10.dp)
+            ) {
+                if (isEditMode && onCancelEdit != null) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = InkNavy.copy(alpha = 0.85f),
+                        modifier = Modifier.padding(end = 8.dp)
+                    ) {
+                        IconButton(
+                            onClick = onCancelEdit,
+                            modifier = Modifier.testTag("studio_close_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Geri",
+                                tint = ParchmentLight
+                            )
+                        }
+                    }
+                }
+                Column {
+                    Text(
+                        text = if (isEditMode) "3D Karakter Stüdyosu" else "3D Sim Stüdyosu",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = InkNavy
+                    )
+                    Text(
+                        text = "Sürükle: 360° • İki parmak: Yakınlaştır",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkNavy.copy(alpha = 0.78f)
+                    )
+                }
+            }
+
+            // Zoom +/- Controls at top-right
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = InkNavy.copy(alpha = 0.84f),
+                    border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.65f))
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = { cameraZoom = (cameraZoom - 0.28f).coerceIn(0.65f, 2.75f) },
+                            modifier = Modifier.testTag("studio_zoom_out")
+                        ) {
+                            Icon(Icons.Rounded.ZoomOut, contentDescription = "Uzaklaş", tint = ParchmentLight, modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(
+                            onClick = { cameraZoom = (cameraZoom + 0.28f).coerceIn(0.65f, 2.75f) },
+                            modifier = Modifier.testTag("studio_zoom_in")
+                        ) {
+                            Icon(Icons.Rounded.ZoomIn, contentDescription = "Yakınlaş", tint = BrassGold, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Camera Angle Presets + Live Pose Animation strip cleanly below 3D viewport
+        Surface(
+            color = ParchmentWarm,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    StudioCameraPreset.entries.forEach { preset ->
+                        val isSel = cameraPreset == preset
+                        Surface(
+                            onClick = {
+                                cameraPreset = preset
+                                cameraZoom = preset.zoom
+                                cameraPresetTick++
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = if (isSel) InkNavy else SurfaceWhite,
+                            border = BorderStroke(1.dp, if (isSel) BrassGold else ParchmentBorder),
+                            modifier = Modifier
+                                .height(42.dp)
+                                .testTag("camera_preset_${preset.name.lowercase()}")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 10.dp)
+                            ) {
+                                Icon(Icons.Rounded.RotateRight, contentDescription = null, tint = if (isSel) BrassGold else InkNavy, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(preset.label, style = MaterialTheme.typography.labelSmall, color = if (isSel) ParchmentLight else InkNavy, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    StudioPoseAnimation.entries.forEach { pose ->
+                        val isSel = poseAnimation == pose
+                        Surface(
+                            onClick = { poseAnimation = pose },
+                            shape = RoundedCornerShape(50),
+                            color = if (isSel) Terracotta else SurfaceWhite,
+                            border = BorderStroke(1.dp, if (isSel) Terracotta else ParchmentBorder),
+                            modifier = Modifier
+                                .height(42.dp)
+                                .testTag("pose_anim_${pose.name.lowercase()}")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 10.dp)
+                            ) {
+                                Text(
+                                    text = pose.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isSel) ParchmentLight else InkNavy,
+                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Studio Category Tabs
+        PrimaryScrollableTabRow(
+            selectedTabIndex = selectedTab.ordinal,
+            containerColor = ParchmentWarm,
+            contentColor = InkNavy,
+            edgePadding = 12.dp
+        ) {
+            StudioTab.entries.forEach { tab ->
+                Tab(
+                    selected = selectedTab == tab,
+                    onClick = {
+                        selectedTab = tab
+                        when (tab) {
+                            StudioTab.FACE, StudioTab.HAIR -> {
+                                cameraPreset = StudioCameraPreset.FACE
+                                cameraZoom = StudioCameraPreset.FACE.zoom
+                                cameraPresetTick++
+                            }
+                            StudioTab.BODY, StudioTab.WARDROBE -> {
+                                cameraPreset = StudioCameraPreset.FULL_BODY
+                                cameraZoom = StudioCameraPreset.FULL_BODY.zoom
+                                cameraPresetTick++
+                            }
+                            StudioTab.IDENTITY -> Unit
+                        }
+                    },
+                    text = {
+                        Text(
+                            text = tab.title,
+                            fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Medium
+                        )
+                    },
+                    modifier = Modifier.testTag("studio_tab_${tab.name.lowercase()}")
+                )
+            }
+        }
+
+        // Scrollable Category Editor Body
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .widthIn(max = 640.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            when (selectedTab) {
+                StudioTab.IDENTITY -> {
+                    // Saved Characters Manager when multiple characters exist or in edit mode
+                    if (isEditMode && savedCharacters.isNotEmpty()) {
+                        StudioSectionTitle("Kayıtlı Karakterlerin (${savedCharacters.size})")
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                        ) {
+                            savedCharacters.forEach { ch ->
+                                Surface(
+                                    onClick = { onSwitchCharacter?.invoke(ch.id) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (ch.isActive) InkNavy else SurfaceWhite,
+                                    border = BorderStroke(1.dp, if (ch.isActive) BrassGold else ParchmentBorder),
+                                    modifier = Modifier.height(52.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 12.dp)
+                                    ) {
+                                        Column {
+                                            Text(
+                                                text = ch.fullName,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (ch.isActive) ParchmentLight else InkNavy,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = if (ch.isActive) "Aktif" else ch.slotName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (ch.isActive) BrassGold else InkMuted
+                                            )
+                                        }
+                                        if (!ch.isActive && savedCharacters.size > 1 && onDeleteCharacterSlot != null) {
+                                            IconButton(onClick = { onDeleteCharacterSlot(ch.id) }) {
+                                                Icon(
+                                                    Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "Karakteri Sil",
+                                                    tint = Terracotta,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Quick 3D Sims 4 Realistic Presets
+                    StudioSectionTitle("Hazır 3D Karakter Şablonları")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        presets.forEach { preset ->
+                            Surface(
+                                onClick = {
+                                    gender = preset.gender
+                                    clothingPreference = if (preset.gender == GenderIdentity.MAN) {
+                                        ClothingPreference.MASCULINE
+                                    } else {
+                                        ClothingPreference.FEMININE
+                                    }
+                                    appear = preset.appearance
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                color = SurfaceWhite,
+                                border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .width(198.dp)
+                                    .testTag("preset_${preset.id}")
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(preset.title, style = MaterialTheme.typography.labelLarge, color = InkNavy, fontWeight = FontWeight.Bold)
+                                    Text(preset.subtitle, style = MaterialTheme.typography.labelSmall, color = InkMuted, maxLines = 2)
+                                }
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = fullName,
+                            onValueChange = { if (it.length <= 50) fullName = it },
+                            label = { Text("Ad Soyad") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("creator_full_name")
+                        )
+                        OutlinedTextField(
+                            value = penName,
+                            onValueChange = { if (it.length <= 50) penName = it },
+                            label = { Text("Görünen Ad") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("creator_pen_name")
+                        )
+                    }
+
+                    StudioSectionTitle("Cinsiyet Kimliği")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        GenderIdentity.entries.forEach { g ->
+                            FilterChip(
+                                selected = gender == g,
+                                onClick = {
+                                    gender = g
+                                    when (g) {
+                                        GenderIdentity.WOMAN -> {
+                                            clothingPreference = ClothingPreference.FEMININE
+                                            appear = appear.copy(
+                                                genderFrame = BodyFrame.FEMININE.name,
+                                                facialHair = "NONE",
+                                                bodyHeight = 0.99f,
+                                                shoulderWidth = 0.95f
+                                            )
+                                            if (fullName == "Kerem Kaya" || fullName == "Yazar") {
+                                                fullName = "Elif Yılmaz"; penName = "Elif"
+                                            }
+                                        }
+                                        GenderIdentity.MAN -> {
+                                            clothingPreference = ClothingPreference.MASCULINE
+                                            appear = appear.copy(
+                                                genderFrame = BodyFrame.MASCULINE.name,
+                                                facialHair = if (appear.facialHair == "NONE") "STUBBLE" else appear.facialHair,
+                                                bodyHeight = 1.05f,
+                                                shoulderWidth = 1.10f,
+                                                hairStyle = if (appear.hairStyle in setOf("WAVY", "LONG", "BUN", "BOB")) "FADE" else appear.hairStyle
+                                            )
+                                            if (fullName == "Elif Yılmaz" || fullName == "Yazar") {
+                                                fullName = "Kerem Kaya"; penName = "Kerem"
+                                            }
+                                        }
+                                        GenderIdentity.NON_BINARY, GenderIdentity.FLUID -> {
+                                            clothingPreference = ClothingPreference.EVERYTHING
+                                            appear = appear.copy(
+                                                genderFrame = BodyFrame.ANDROGYNOUS.name,
+                                                facialHair = "NONE",
+                                                bodyHeight = 1.0f,
+                                                shoulderWidth = 1.0f
+                                            )
+                                        }
+                                    }
+                                },
+                                label = { Text("${g.icon} ${g.label}") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = InkNavy,
+                                    selectedLabelColor = ParchmentLight
+                                ),
+                                modifier = Modifier.testTag("gender_chip_${g.name.lowercase()}")
+                            )
+                        }
+                    }
+
+                    StudioSectionTitle("Fiziksel Beden Hatları")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        BodyFrame.entries.forEach { frame ->
+                            FilterChip(
+                                selected = appear.genderFrame == frame.name,
+                                onClick = { appear = appear.copy(genderFrame = frame.name) },
+                                label = { Text(frame.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Terracotta,
+                                    selectedLabelColor = ParchmentLight
+                                )
+                            )
+                        }
+                    }
+
+                    StudioSectionTitle("Kıyafet Tercihi")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        ClothingPreference.entries.forEach { pref ->
+                            FilterChip(
+                                selected = clothingPreference == pref,
+                                onClick = { clothingPreference = pref },
+                                label = { Text(pref.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MarmaraTeal,
+                                    selectedLabelColor = Color.White
+                                ),
+                                modifier = Modifier.testTag("clothing_pref_${pref.name.lowercase()}")
+                            )
+                        }
+                    }
+
+                    StudioSectionTitle("Kişilik Özellikleri (${selectedTraits.size}/3)")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        SimTrait.entries.forEach { trait ->
+                            val isSel = selectedTraits.contains(trait)
+                            FilterChip(
+                                selected = isSel,
+                                onClick = {
+                                    selectedTraits = when {
+                                        isSel && selectedTraits.size > 1 -> selectedTraits - trait
+                                        !isSel && selectedTraits.size < 3 -> selectedTraits + trait
+                                        !isSel -> selectedTraits.drop(1) + trait
+                                        else -> selectedTraits
+                                    }
+                                },
+                                label = { Text(trait.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = parseHexColor(trait.hex, ModaSage),
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+
+                    if (!isEditMode) {
+                        StudioSectionTitle("Hayat Amacı & Başlangıç Kariyeri")
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                        ) {
+                            SimAspiration.entries.forEach { asp ->
+                                val isSel = aspiration == asp
+                                Surface(
+                                    onClick = { aspiration = asp },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isSel) Terracotta.copy(alpha = 0.12f) else SurfaceWhite,
+                                    border = BorderStroke(if (isSel) 2.dp else 1.dp, if (isSel) Terracotta else ParchmentBorder),
+                                    modifier = Modifier.width(184.dp)
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp)) {
+                                        Text(asp.label, style = MaterialTheme.typography.titleSmall, color = InkNavy)
+                                        Text(asp.subtitle, style = MaterialTheme.typography.labelSmall, color = InkMuted, maxLines = 2)
+                                    }
+                                }
+                            }
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                        ) {
+                            SimCareer.entries.forEach { c ->
+                                FilterChip(
+                                    selected = career == c,
+                                    onClick = { career = c },
+                                    label = { Text("${c.title} (${c.baseSalary}₺)") },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MarmaraTeal,
+                                        selectedLabelColor = Color.White
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                StudioTab.FACE -> FaceCustomizationTab(appear) { appear = it }
+                StudioTab.HAIR -> HairCustomizationTab(appear) { appear = it }
+                StudioTab.BODY -> BodyCustomizationTab(appear) { appear = it }
+                StudioTab.WARDROBE -> WardrobeCustomizationTab(appear) { appear = it }
+            }
+
+            if (errorText != null) {
+                Text(
+                    text = errorText,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+
+        // Bottom CTA Bar
+        Surface(
+            color = ParchmentWarm,
+            shadowElevation = 6.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                if (isEditMode && onCreateNewSlot != null) {
+                    OutlinedButton(
+                        onClick = { onCreateNewSlot(buildResultProfile()) },
+                        enabled = !isSaving && fullName.isNotBlank() && penName.isNotBlank(),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .height(52.dp)
+                            .testTag("studio_save_new_slot_button")
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Yeni Slota Kaydet")
+                    }
+                }
+                Button(
+                    onClick = { onCreateProfile(buildResultProfile()) },
+                    enabled = !isSaving && fullName.isNotBlank() && penName.isNotBlank(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Terracotta),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                        .testTag("start_game_button")
+                ) {
+                    if (isSaving) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = SurfaceWhite,
+                            strokeWidth = 2.5.dp
+                        )
+                    } else {
+                        Text(
+                            text = if (isEditMode) "Görünümü Kaydet" else "3D Yaşamı Başlat",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+                    }
+                }
+            }
+        }
+    }
+}

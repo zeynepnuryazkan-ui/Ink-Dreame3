@@ -1,0 +1,377 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPlatform(val) {
+      return val is string && (val == 'ANDROID' || val == 'WEB' || val == 'IOS');
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 60 &&
+             data.penName is string && data.penName.size() >= 1 && data.penName.size() <= 60 &&
+             (!('money' in data) || (data.money is int && data.money >= 0 && data.money <= 100000000)) &&
+             (!('reputation' in data) || (data.reputation is int && data.reputation >= 0 && data.reputation <= 1000000)) &&
+             (!('readers' in data) || (data.readers is int && data.readers >= 0 && data.readers <= 100000000)) &&
+             (!('background' in data) || (data.background is string && data.background.size() <= 40)) &&
+             (!('spouseName' in data) || (data.spouseName is string && data.spouseName.size() <= 60)) &&
+             (!('homeTier' in data) || (data.homeTier is int && data.homeTier >= 1 && data.homeTier <= 5)) &&
+             (!('posX' in data) || (data.posX is number && data.posX >= -200 && data.posX <= 200)) &&
+             (!('posZ' in data) || (data.posZ is number && data.posZ >= -200 && data.posZ <= 200)) &&
+             (!('facing' in data) || (data.facing is number && data.facing >= -200 && data.facing <= 200)) &&
+             (!('appearanceJson' in data) || (data.appearanceJson is string && data.appearanceJson.size() <= 2500)) &&
+             (!('platform' in data) || isValidPlatform(data.platform)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidManuscript(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.stage is string && data.stage.size() >= 1 && data.stage.size() <= 40 &&
+             (!('authorName' in data) || (data.authorName is string && data.authorName.size() <= 60)) &&
+             (!('genre' in data) || (data.genre is string && data.genre.size() <= 40)) &&
+             (!('synopsis' in data) || (data.synopsis is string && data.synopsis.size() <= 600)) &&
+             (!('chapterText' in data) || (data.chapterText is string && data.chapterText.size() <= 25000)) &&
+             (!('wordCount' in data) || (data.wordCount is int && data.wordCount >= 0 && data.wordCount <= 500000)) &&
+             (!('quality' in data) || (data.quality is int && data.quality >= 0 && data.quality <= 100)) &&
+             (!('publisherMode' in data) || (data.publisherMode is string && data.publisherMode.size() <= 40)) &&
+             (!('publisherName' in data) || (data.publisherName is string && data.publisherName.size() <= 80)) &&
+             (!('royaltyRate' in data) || (data.royaltyRate is int && data.royaltyRate >= 0 && data.royaltyRate <= 100)) &&
+             (!('advanceAmount' in data) || (data.advanceAmount is int && data.advanceAmount >= 0 && data.advanceAmount <= 100000000)) &&
+             (!('printRun' in data) || (data.printRun is int && data.printRun >= 0 && data.printRun <= 500000)) &&
+             (!('unitPrice' in data) || (data.unitPrice is int && data.unitPrice >= 0 && data.unitPrice <= 10000)) &&
+             (!('isbn' in data) || (data.isbn is string && data.isbn.size() <= 40)) &&
+             (!('stageProgress' in data) || (data.stageProgress is int && data.stageProgress >= 0 && data.stageProgress <= 100)) &&
+             (!('copiesSold' in data) || (data.copiesSold is int && data.copiesSold >= 0 && data.copiesSold <= 100000000)) &&
+             (!('totalRevenue' in data) || (data.totalRevenue is int && data.totalRevenue >= 0 && data.totalRevenue <= 100000000)) &&
+             (!('contractYears' in data) || (data.contractYears is int && data.contractYears >= 1 && data.contractYears <= 10)) &&
+             (!('edition' in data) || (data.edition is int && data.edition >= 1 && data.edition <= 1000)) &&
+             (!('coverHex' in data) || (data.coverHex is string && data.coverHex.size() <= 12)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPresence(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.penName is string && data.penName.size() >= 1 && data.penName.size() <= 60 &&
+             data.onlineActive is bool &&
+             data.posX is number && data.posX >= -200 && data.posX <= 200 &&
+             data.posZ is number && data.posZ >= -200 && data.posZ <= 200 &&
+             data.facing is number && data.facing >= -200 && data.facing <= 200 &&
+             data.venueName is string && data.venueName.size() <= 60 &&
+             isValidPlatform(data.platform) &&
+             (!('seatedTyping' in data) || data.seatedTyping is bool) &&
+             (!('skinTone' in data) || (data.skinTone is string && data.skinTone.size() <= 12)) &&
+             (!('hairStyle' in data) || (data.hairStyle is string && data.hairStyle.size() <= 30)) &&
+             (!('hairColor' in data) || (data.hairColor is string && data.hairColor.size() <= 12)) &&
+             (!('outfitStyle' in data) || (data.outfitStyle is string && data.outfitStyle.size() <= 30)) &&
+             (!('outfitColor' in data) || (data.outfitColor is string && data.outfitColor.size() <= 12)) &&
+             (!('glassesOn' in data) || data.glassesOn is bool) &&
+             (!('spouseName' in data) || (data.spouseName is string && data.spouseName.size() <= 60)) &&
+             (!('genderFrame' in data) || (data.genderFrame is string && data.genderFrame.size() <= 20)) &&
+             (!('facialHair' in data) || (data.facialHair is string && data.facialHair.size() <= 20)) &&
+             (!('appearanceJson' in data) || (data.appearanceJson is string && data.appearanceJson.size() <= 2500)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSavedCharacter(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.slotName is string && data.slotName.size() >= 1 && data.slotName.size() <= 40 &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 60 &&
+             data.penName is string && data.penName.size() >= 1 && data.penName.size() <= 60 &&
+             (!('gender' in data) || (data.gender is string && data.gender.size() <= 30)) &&
+             (!('bodyFrame' in data) || (data.bodyFrame is string && data.bodyFrame.size() <= 30)) &&
+             (!('clothingPreference' in data) || (data.clothingPreference is string && data.clothingPreference.size() <= 30)) &&
+             (!('background' in data) || (data.background is string && data.background.size() <= 40)) &&
+             (!('aspiration' in data) || (data.aspiration is string && data.aspiration.size() <= 40)) &&
+             (!('careerId' in data) || (data.careerId is string && data.careerId.size() <= 40)) &&
+             (!('personalityTraits' in data) || (data.personalityTraits is string && data.personalityTraits.size() <= 120)) &&
+             (!('appearanceJson' in data) || (data.appearanceJson is string && data.appearanceJson.size() <= 2500)) &&
+             (!('isActive' in data) || data.isActive is bool) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidChatMessage(data) {
+      return data.channelId is string && data.channelId == 'moda_square' &&
+             data.senderId is string && data.senderId == request.auth.uid &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 280 &&
+             data.messageKind is string && (data.messageKind == 'CHAT' || data.messageKind == 'EVENT') &&
+             (!('senderPlatform' in data) || isValidPlatform(data.senderPlatform)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidShowcaseBook(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+             data.listedActive is bool &&
+             (!('publisherName' in data) || (data.publisherName is string && data.publisherName.size() <= 80)) &&
+             (!('genre' in data) || (data.genre is string && data.genre.size() <= 40)) &&
+             (!('synopsis' in data) || (data.synopsis is string && data.synopsis.size() <= 600)) &&
+             (!('isbn' in data) || (data.isbn is string && data.isbn.size() <= 40)) &&
+             (!('quality' in data) || (data.quality is int && data.quality >= 0 && data.quality <= 100)) &&
+             (!('unitPrice' in data) || (data.unitPrice is int && data.unitPrice >= 0 && data.unitPrice <= 10000)) &&
+             (!('copiesSold' in data) || (data.copiesSold is int && data.copiesSold >= 0 && data.copiesSold <= 100000000)) &&
+             (!('coverHex' in data) || (data.coverHex is string && data.coverHex.size() <= 12)) &&
+             (!('authorPlatform' in data) || isValidPlatform(data.authorPlatform)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- Collection 1: Private Synced Writer Profile ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().keys().hasAll(['userId', 'fullName', 'penName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'fullName', 'penName', 'money', 'reputation', 'readers',
+                         'background', 'spouseName', 'homeTier', 'posX', 'posZ', 'facing',
+                         'appearanceJson', 'platform', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'fullName', 'penName', 'money', 'reputation', 'readers',
+                         'background', 'spouseName', 'homeTier', 'posX', 'posZ', 'facing',
+                         'appearanceJson', 'platform', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      // --- Collection 2: Private Synced Manuscripts ---
+      match /manuscripts/{manuscriptId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(manuscriptId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(manuscriptId) &&
+                         request.auth.uid == userId &&
+                         incoming().keys().hasAll(['userId', 'title', 'stage', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'authorName', 'genre', 'synopsis', 'chapterText',
+                           'wordCount', 'quality', 'publisherMode', 'publisherName', 'royaltyRate',
+                           'advanceAmount', 'printRun', 'unitPrice', 'isbn', 'stage', 'stageProgress',
+                           'copiesSold', 'totalRevenue', 'contractYears', 'edition', 'coverHex',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidManuscript(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(manuscriptId) &&
+                         request.auth.uid == userId &&
+                         isValidManuscript(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'authorName', 'genre', 'synopsis', 'chapterText',
+                           'wordCount', 'quality', 'publisherMode', 'publisherName', 'royaltyRate',
+                           'advanceAmount', 'printRun', 'unitPrice', 'isbn', 'stage', 'stageProgress',
+                           'copiesSold', 'totalRevenue', 'contractYears', 'edition', 'coverHex',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(manuscriptId) && request.auth.uid == userId;
+      }
+
+      // --- Collection 2B: Private Synced Multi-Character Slots ---
+      match /characters/{characterId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(characterId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(characterId) &&
+                         request.auth.uid == userId &&
+                         incoming().keys().hasAll(['userId', 'slotName', 'fullName', 'penName', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'slotName', 'fullName', 'penName', 'gender', 'bodyFrame',
+                           'clothingPreference', 'background', 'aspiration', 'careerId',
+                           'personalityTraits', 'appearanceJson', 'isActive',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidSavedCharacter(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(characterId) &&
+                         request.auth.uid == userId &&
+                         isValidSavedCharacter(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'slotName', 'fullName', 'penName', 'gender', 'bodyFrame',
+                           'clothingPreference', 'background', 'aspiration', 'careerId',
+                           'personalityTraits', 'appearanceJson', 'isActive',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(characterId) && request.auth.uid == userId;
+      }
+    }
+
+    // --- Collection 3: Cross-Platform Live Presence (Android <-> Web) ---
+    match /presence/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (resource.data.onlineActive == true || request.auth.uid == userId);
+      allow list: if isSignedIn() && resource.data.onlineActive == true;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().keys().hasAll(['userId', 'penName', 'onlineActive', 'posX', 'posZ', 'facing', 'venueName', 'platform', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'penName', 'onlineActive', 'posX', 'posZ', 'facing',
+                         'venueName', 'seatedTyping', 'skinTone', 'hairStyle', 'hairColor',
+                         'outfitStyle', 'outfitColor', 'glassesOn', 'spouseName',
+                         'genderFrame', 'facialHair', 'appearanceJson', 'platform', 'updatedAt'
+                       ]) &&
+                       isValidPresence(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidPresence(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'penName', 'onlineActive', 'posX', 'posZ', 'facing',
+                         'venueName', 'seatedTyping', 'skinTone', 'hairStyle', 'hairColor',
+                         'outfitStyle', 'outfitColor', 'glassesOn', 'spouseName',
+                         'genderFrame', 'facialHair', 'appearanceJson', 'platform', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // --- Collection 4: Shared Moda Meydanı Chat (Android <-> Web) ---
+    match /chat_messages/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId) && resource.data.channelId == 'moda_square';
+      allow list: if isSignedIn() && resource.data.channelId == 'moda_square';
+
+      allow create: if isSignedIn() &&
+                       isValidId(messageId) &&
+                       incoming().keys().hasAll(['channelId', 'senderId', 'senderName', 'text', 'messageKind', 'createdAt']) &&
+                       incoming().keys().hasOnly([
+                         'channelId', 'senderId', 'senderName', 'text', 'messageKind', 'senderPlatform', 'createdAt'
+                       ]) &&
+                       isValidChatMessage(incoming());
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(messageId) && existing().senderId == request.auth.uid;
+    }
+
+    // --- Collection 5: Shared Published Book Showcase (Android <-> Web) ---
+    match /showcase_books/{bookId} {
+      allow get: if isSignedIn() && isValidId(bookId) && (resource.data.listedActive == true || resource.data.userId == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.listedActive == true;
+
+      allow create: if isSignedIn() &&
+                       isValidId(bookId) &&
+                       incoming().keys().hasAll(['userId', 'title', 'authorName', 'listedActive', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'authorName', 'publisherName', 'genre', 'synopsis',
+                         'isbn', 'quality', 'unitPrice', 'copiesSold', 'listedActive', 'coverHex',
+                         'authorPlatform', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidShowcaseBook(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(bookId) &&
+                       isValidShowcaseBook(incoming()) &&
+                       existing().userId == request.auth.uid &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'authorName', 'publisherName', 'genre', 'synopsis',
+                         'isbn', 'quality', 'unitPrice', 'copiesSold', 'listedActive', 'coverHex',
+                         'authorPlatform', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(bookId) && existing().userId == request.auth.uid;
+    }
+
+    // --- Collection 6: Multiplayer Social Events (Friend Requests, Coffee Gifts, Marriage Proposals) ---
+    function isValidSocialEvent(data) {
+      return data.fromUid is string && data.fromUid.size() >= 1 && data.fromUid.size() <= 128 &&
+             data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 60 &&
+             data.toUid is string && data.toUid.size() >= 1 && data.toUid.size() <= 128 &&
+             data.toName is string && data.toName.size() >= 1 && data.toName.size() <= 60 &&
+             data.fromUid != data.toUid &&
+             data.participantUids is list && data.participantUids.size() == 2 &&
+             data.fromUid in data.participantUids && data.toUid in data.participantUids &&
+             data.eventType is string && (data.eventType == 'FRIEND_REQUEST' || data.eventType == 'COFFEE_GIFT' || data.eventType == 'MARRIAGE_PROPOSAL') &&
+             data.status is string && (data.status == 'PENDING' || data.status == 'ACCEPTED' || data.status == 'DECLINED') &&
+             (!('ringName' in data) || (data.ringName is string && data.ringName.size() <= 80)) &&
+             (!('venueName' in data) || (data.venueName is string && data.venueName.size() <= 80)) &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 280)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /social_events/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && request.auth.uid in resource.data.participantUids;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(eventId) &&
+                       incoming().keys().hasAll(['fromUid', 'fromName', 'toUid', 'toName', 'participantUids', 'eventType', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'fromUid', 'fromName', 'toUid', 'toName', 'participantUids',
+                         'eventType', 'status', 'ringName', 'venueName', 'note',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().fromUid == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       isValidSocialEvent(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(eventId) &&
+                       existing().toUid == request.auth.uid &&
+                       existing().status == 'PENDING' &&
+                       (incoming().status == 'ACCEPTED' || incoming().status == 'DECLINED') &&
+                       isValidSocialEvent(incoming()) &&
+                       incoming().fromUid == existing().fromUid &&
+                       incoming().toUid == existing().toUid &&
+                       incoming().participantUids == existing().participantUids &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(eventId) && existing().fromUid == request.auth.uid;
+    }
+  }
+}
