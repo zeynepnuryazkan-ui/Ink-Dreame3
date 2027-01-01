@@ -1610,4 +1610,68 @@ fun computeNeedsDecay(ctx: NeedsDecayContext): NeedsDecayResult {
     )
 }
 
+data class CoffeeMenuItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val price: Long,
+    val hungerDelta: Int,
+    val energyDelta: Int,
+    val inspirationDelta: Int,
+    val socialDelta: Int,
+    val iconEmoji: String,
+    val accentHex: String
+)
+
+val CAFE_MENU_ITEMS: List<CoffeeMenuItem> = listOf(
+    CoffeeMenuItem(
+        id = "tuerk_kahvesi",
+        title = "Türk Kahvesi & Lokum",
+        subtitle = "Fincanda köpüklü, orta şekerli geleneksel tat",
+        price = 60L,
+        hungerDelta = 12,
+        energyDelta = 18,
+        inspirationDelta = 22,
+        socialDelta = 10,
+        iconEmoji = "☕",
+        accentHex = "#8E5C3E"
+    ),
+    CoffeeMenuItem(
+        id = "filtre_kruvasan",
+        title = "Filtre Kahve & Taze Kruvasan",
+        subtitle = "Yazı masası eşlikçisi, mis kokulu kahve",
+        price = 90L,
+        hungerDelta = 36,
+        energyDelta = 26,
+        inspirationDelta = 16,
+        socialDelta = 14,
+        iconEmoji = "🥐",
+        accentHex = "#C99A4E"
+    ),
+    CoffeeMenuItem(
+        id = "cay_simit",
+        title = "Moda Çay Bahçesi Demleme Çay & Simit",
+        subtitle = "Boğaz manzarasına karşı çıtır simit ve çay",
+        price = 45L,
+        hungerDelta = 28,
+        energyDelta = 14,
+        inspirationDelta = 10,
+        socialDelta = 22,
+        iconEmoji = "🫖",
+        accentHex = "#2F6E7E"
+    ),
+    CoffeeMenuItem(
+        id = "sicak_cikolata",
+        title = "Sıcak Çikolata & Kurabiye",
+        subtitle = "Yoğun kıvamlı çikolata ve tarçınlı ev kurabiyesi",
+        price = 75L,
+        hungerDelta = 30,
+        energyDelta = 20,
+        inspirationDelta = 18,
+        socialDelta = 16,
+        iconEmoji = "🍫",
+        accentHex = "#A84A35"
+    )
+)
+
 

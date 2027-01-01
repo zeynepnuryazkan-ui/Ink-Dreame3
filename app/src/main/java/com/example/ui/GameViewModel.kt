@@ -670,6 +670,9 @@ class GameViewModel(
     private val _gameSeason = MutableStateFlow(com.example.data.model.GameSeason.SPRING)
     val gameSeason = _gameSeason.asStateFlow()
 
+    private val _activeCafeMenu = MutableStateFlow(false)
+    val activeCafeMenu = _activeCafeMenu.asStateFlow()
+
     private val _ownedRealEstate = MutableStateFlow<List<String>>(listOf("VILLA"))
     val ownedRealEstate = _ownedRealEstate.asStateFlow()
 
@@ -6296,8 +6299,16 @@ class GameViewModel(
                 }
             }
             InteriorKind.CAFE_BAKERY -> {
-                if (station.kind == InteriorStationKind.SEATING_TABLE && interior.modaVenue == DistrictVenue.CAFE) {
+                if (station.kind == InteriorStationKind.SEATING_TABLE) {
                     if (profile != null) {
+                        _isSeated.value = true
+                        _activeHomeActivity.value = ActiveHomeActivity(
+                            furnitureId = station.id,
+                            kind = FurnitureKind.SOFA,
+                            title = "${station.title} — Oturuyorsun ☕",
+                            needLabel = "İlham & Enerji",
+                            needField = "inspiration"
+                        )
                         viewModelScope.launch {
                             repository.updateProfileFields(
                                 currentUserId,
@@ -6309,29 +6320,16 @@ class GameViewModel(
                             )
                             grantNeedsShields(energyTicks = 3)
                         }
-                        showToast("Pencere kenarında not defteri & kahve keyfi! (+20 İlham, +18 Enerji)", "#C99A4E")
+                        showToast("Masaya oturdun! Pencere kenarında kahve & yazı keyfi (+20 İlham, +18 Enerji)", "#C99A4E")
                     }
+                } else if (station.kind == InteriorStationKind.ESPRESSO_BAR) {
+                    openCafeMenu()
                 } else if (interior.ferrySpot != null) {
                     performFerrySpotAction(interior.ferrySpot, secondary = false)
                 } else if (interior.foreignSpot != null) {
                     performForeignSpotAction(interior.foreignSpot, secondary = false)
-                } else if (profile != null) {
-                    if (profile.money >= 90L) {
-                        viewModelScope.launch {
-                            repository.updateProfileFields(
-                                currentUserId,
-                                mapOf(
-                                    "money" to (profile.money - 90L),
-                                    "hunger" to (profile.hunger + 36).coerceAtMost(100),
-                                    "energy" to (profile.energy + 26).coerceAtMost(100),
-                                    "socialNeed" to (profile.socialNeed + 18).coerceAtMost(100),
-                                    "inspiration" to (profile.inspiration + 12).coerceAtMost(100)
-                                )
-                            )
-                            grantNeedsShields(satietyTicks = 4, energyTicks = 4)
-                            showToast("Moda Kafe'de taze espresso & kruvasan! +36 Açlık, +26 Enerji", "#C99A4E")
-                        }
-                    } else showToast("Kafe siparişi için 90 ₺ gerekli.", "#A84A35")
+                } else {
+                    openCafeMenu()
                 }
             }
             InteriorKind.BOOKSTORE_PUBLISHER -> {
@@ -6363,6 +6361,14 @@ class GameViewModel(
                     val hostName = interior.hostPresence?.penName ?: "Ev Sahibi"
                     when (station.kind) {
                         InteriorStationKind.HOME_SOFA -> {
+                            _isSeated.value = true
+                            _activeHomeActivity.value = ActiveHomeActivity(
+                                furnitureId = station.id,
+                                kind = FurnitureKind.SOFA,
+                                title = "$hostName ile Koltukta Oturuyorsun 🛋️",
+                                needLabel = "Sosyal & Eğlence",
+                                needField = "socialNeed"
+                            )
                             viewModelScope.launch {
                                 repository.updateProfileFields(
                                     currentUserId,
@@ -6373,7 +6379,7 @@ class GameViewModel(
                                     )
                                 )
                             }
-                            showToast("$hostName ile salon koltuğunda keyifli sohbet! (+18 Sosyal, +14 Eğlence)", "#2F6E7E")
+                            showToast("$hostName ile salon koltuğunda oturdun & sohbet ediyorsun! (+18 Sosyal)", "#2F6E7E")
                         }
                         InteriorStationKind.HOME_COFFEE_TABLE -> {
                             viewModelScope.launch {
@@ -9074,6 +9080,59 @@ class GameViewModel(
         val msgText = "[MECLİS İLANI] ${profile.penName} (${cur.civicRank.title}): “${cur.selectedPledge.slogan}”"
         sendChat(msgText)
         showToast("Kampanya çağrın Moda Meydanı & çevrim içi sohbete duyuruldu!", "#245C73")
+    }
+
+    fun openCafeMenu() {
+        _activeCafeMenu.value = true
+    }
+
+    fun closeCafeMenu() {
+        _activeCafeMenu.value = false
+    }
+
+    fun orderCafeCoffee(item: com.example.data.model.CoffeeMenuItem) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.money < item.price) {
+            showToast("${item.title} için ${item.price} ₺ gerekli.", "#A84A35")
+            return
+        }
+        _activeCafeMenu.value = false
+        _isSeated.value = true
+        _activeHomeActivity.value = ActiveHomeActivity(
+            furnitureId = "cafe_bar",
+            kind = FurnitureKind.ESPRESSO,
+            title = "${item.title} Keyfi ${item.iconEmoji}",
+            needLabel = "İlham & Enerji",
+            needField = "inspiration"
+        )
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money - item.price),
+                    "hunger" to (profile.hunger + item.hungerDelta).coerceAtMost(100),
+                    "energy" to (profile.energy + item.energyDelta).coerceAtMost(100),
+                    "socialNeed" to (profile.socialNeed + item.socialDelta).coerceAtMost(100),
+                    "inspiration" to (profile.inspiration + item.inspirationDelta).coerceAtMost(100)
+                )
+            )
+            grantNeedsShields(satietyTicks = 3, energyTicks = 3)
+        }
+        showToast("${item.title} sipariş edildi ve masaya oturuldu! +${item.inspirationDelta} İlham, +${item.energyDelta} Enerji ☕", item.accentHex)
+    }
+
+    fun chatWithBarista() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "inspiration" to (profile.inspiration + 15).coerceAtMost(100),
+                    "socialNeed" to (profile.socialNeed + 14).coerceAtMost(100)
+                )
+            )
+        }
+        showToast("Barista Can: “Günün tavsiyesi: Etiyopya %100 Arabica çekirdeği zihni açar, romanda harika bölümler yazdırırsın!” (+15 İlham)", "#C99A4E")
     }
 
     private fun showToast(text: String, hex: String = "#1B2A38") {

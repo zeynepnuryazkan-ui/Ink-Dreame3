@@ -954,6 +954,19 @@ class GameSystemsTest {
         assertTrue(encoded.length <= 2500)
         assertEquals("Belediye Başkanı", com.example.data.model.parseWorldMetaFromAppearanceJson(encoded)?.civicRoleLabel)
     }
+
+    @Test
+    fun `cafe menu items provide positive stats and valid prices`() {
+        val items = com.example.data.model.CAFE_MENU_ITEMS
+        assertTrue(items.size >= 4)
+        assertEquals(items.size, items.map { it.id }.toSet().size)
+        items.forEach { item ->
+            assertTrue(item.price > 0L)
+            assertTrue(item.energyDelta > 0)
+            assertTrue(item.inspirationDelta > 0)
+            assertTrue(item.title.isNotBlank())
+        }
+    }
 }
 
 

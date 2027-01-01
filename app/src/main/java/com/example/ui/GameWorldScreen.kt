@@ -107,7 +107,9 @@ import com.example.data.model.SpecialDayTheme
 import com.example.data.model.TrainCarArea
 import com.example.data.model.computeSimMood
 import com.example.data.model.computeWritingMoodBonus
+import com.example.data.model.CAFE_MENU_ITEMS
 import com.example.data.model.isInsideHouse
+import com.example.ui.panels.CafeMenuSheet
 import com.example.ui.gl.SimsGLSurfaceView
 import com.example.ui.gl.WorldRenderSnapshot
 import androidx.compose.material.icons.rounded.LocalTaxi
@@ -252,6 +254,7 @@ fun GameWorldScreen(
     val politicsState by viewModel.politicsState.collectAsStateWithLifecycle()
     val politicsInitialTab by viewModel.politicsInitialTab.collectAsStateWithLifecycle()
     val gameSeason by viewModel.gameSeason.collectAsStateWithLifecycle()
+    val activeCafeMenu by viewModel.activeCafeMenu.collectAsStateWithLifecycle()
     val visualNovelState by viewModel.visualNovelState.collectAsStateWithLifecycle()
     val savedCharacters by viewModel.savedCharacters.collectAsStateWithLifecycle()
     val isSavingCharacter by viewModel.isCreatingCharacter.collectAsStateWithLifecycle()
@@ -1403,6 +1406,19 @@ fun GameWorldScreen(
             }
             ActivePanel.JEWELER -> Unit
             ActivePanel.NONE -> Unit
+        }
+
+        if (activeCafeMenu) {
+            val cafe = activeInterior
+            CafeMenuSheet(
+                cafeTitle = cafe?.title ?: "Moda Kafe & Sahir Kıraathanesi",
+                cafeSubtitle = "Taze demleme kahveler, kruvasanlar ve barista sohbeti",
+                playerMoney = profile.money,
+                menuItems = CAFE_MENU_ITEMS,
+                onClose = viewModel::closeCafeMenu,
+                onOrderCoffee = viewModel::orderCafeCoffee,
+                onChatBarista = viewModel::chatWithBarista
+            )
         }
 
         offlineSummary?.let { summary ->
