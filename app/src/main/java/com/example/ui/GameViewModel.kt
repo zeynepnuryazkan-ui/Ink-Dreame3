@@ -1145,27 +1145,33 @@ class GameViewModel(
                         val moveSpeed = (if (_isSprinting.value) 7.4f else 4.2f) * speedMul.coerceAtLeast(1f)
                         val proposedX = _playerX.value + worldMx * moveSpeed * rawDt
                         val proposedZ = _playerZ.value + worldMz * moveSpeed * rawDt
-                        val (rawNextX, rawNextZ) = when {
-                            dockedForeign != null -> clampAndResolveForeignWalk(dockedForeign, _playerX.value, _playerZ.value, proposedX, proposedZ)
-                            dockedFerry != null -> ferryWalkBounds(dockedFerry, _playerX.value, _playerZ.value, proposedX, proposedZ)
-                            else -> proposedX.coerceIn(-56f, 56f) to proposedZ.coerceIn(-40f, 29f)
+                        val (resolvedX, resolvedZ) = when {
+                            dockedForeign != null -> clampAndResolveForeignWalk(
+                                dockedForeign, _playerX.value, _playerZ.value, proposedX, proposedZ
+                            )
+                            dockedFerry != null -> ferryWalkBounds(
+                                dockedFerry, _playerX.value, _playerZ.value, proposedX, proposedZ
+                            )
+                            else -> {
+                                val (clampedX, clampedZ) = proposedX.coerceIn(-56f, 56f) to proposedZ.coerceIn(-40f, 29f)
+                                val (wallResolvedX, wallResolvedZ) = resolveWallCollision(
+                                    oldX = _playerX.value,
+                                    oldZ = _playerZ.value,
+                                    targetX = clampedX,
+                                    targetZ = clampedZ,
+                                    walls = homeWalls.value,
+                                    radius = 0.28f
+                                )
+                                resolveFurnitureCollision(
+                                    oldX = _playerX.value,
+                                    oldZ = _playerZ.value,
+                                    targetX = wallResolvedX,
+                                    targetZ = wallResolvedZ,
+                                    furniture = homeFurniture.value,
+                                    radius = 0.25f
+                                )
+                            }
                         }
-                        val (wallResolvedX, wallResolvedZ) = resolveWallCollision(
-                            oldX = _playerX.value,
-                            oldZ = _playerZ.value,
-                            targetX = rawNextX,
-                            targetZ = rawNextZ,
-                            walls = homeWalls.value,
-                            radius = 0.28f
-                        )
-                        val (resolvedX, resolvedZ) = resolveFurnitureCollision(
-                            oldX = _playerX.value,
-                            oldZ = _playerZ.value,
-                            targetX = wallResolvedX,
-                            targetZ = wallResolvedZ,
-                            furniture = homeFurniture.value,
-                            radius = 0.25f
-                        )
                         val moved = hypot(resolvedX - _playerX.value, resolvedZ - _playerZ.value)
                         if (usingAutoWalk && moved < 0.015f) {
                             playerStuckTimer += rawDt
@@ -4964,6 +4970,16 @@ class GameViewModel(
             FerryRoute.ADALAR -> 38.0f to 45.2f
         }
         clearTourState()
+        walkTarget = null
+        pendingSubWaypoint = null
+        pendingFurnitureUse = null
+        pendingSimInteract = null
+        pendingVenueInteract = null
+        pendingForeignSpot = null
+        pendingFerrySpot = null
+        pendingFerryVenueSpot = null
+        pendingForeignVenueSpot = null
+        _worldTapTarget.value = null
         _dockedFerryRoute.value = route
         _activeFerryVenueSpot.value = null
         _showExpandedMiniMap.value = false

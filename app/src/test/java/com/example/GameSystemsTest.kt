@@ -403,4 +403,44 @@ class GameSystemsTest {
             assertTrue(r0.first().x != r6.first().x || r0.first().z != r6.first().z)
         }
     }
+
+    @Test
+    fun `karakoy and all docked districts walk freely inland past home wall clamp boundary`() {
+        // Home-lot wall collision clamps to [-58f, 58f], which would pin players at the pier edge if run while docked.
+        val (_, clampedKarakoyZ) = com.example.data.model.resolveWallCollision(
+            oldX = -14.0f, oldZ = 60.2f, targetX = -14.0f, targetZ = 62.0f, walls = emptyList()
+        )
+        assertEquals(58.0f, clampedKarakoyZ, 0.01f)
+
+        // All 4 mainland ferry districts spawn at z = 60.2f and must advance smoothly inland via clampAndResolveFerryWalk.
+        val ferrySpawns = listOf(
+            com.example.data.model.FerryRoute.KARAKOY to (-14.0f to 60.2f),
+            com.example.data.model.FerryRoute.BESIKTAS to (18.0f to 60.2f),
+            com.example.data.model.FerryRoute.USKUDAR to (4.0f to 60.2f),
+            com.example.data.model.FerryRoute.EMINONU to (-32.0f to 60.2f)
+        )
+        for ((route, spawn) in ferrySpawns) {
+            val (_, nextZ) = com.example.data.model.clampAndResolveFerryWalk(
+                route = route,
+                oldX = spawn.first,
+                oldZ = spawn.second,
+                targetX = spawn.first,
+                targetZ = spawn.second + 2.0f
+            )
+            assertTrue(
+                "Expected ${route.name} to advance inland past z=60.2f, got z=$nextZ",
+                nextZ > spawn.second + 1.5f
+            )
+        }
+
+        // Karaköy player can walk from pier spawn straight through Kamondo Steps to Galata terrace entrance.
+        val (_, kamondoZ) = com.example.data.model.clampAndResolveFerryWalk(
+            route = com.example.data.model.FerryRoute.KARAKOY,
+            oldX = -14.0f,
+            oldZ = 60.2f,
+            targetX = -14.0f,
+            targetZ = 71.2f
+        )
+        assertEquals(71.2f, kamondoZ, 0.05f)
+    }
 }
