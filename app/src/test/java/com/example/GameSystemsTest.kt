@@ -700,4 +700,73 @@ class GameSystemsTest {
         assertTrue(nightSummary.eveningDiscountAmount > 0L)
         assertTrue(nightSummary.totalToPay < daySummary.totalToPay)
     }
+
+    @Test
+    fun `needs decay balance slows depletion, pauses while resting, and honors protection shields`() {
+        val normalInterval = com.example.data.model.computeNeedsTickIntervalMs(1.0f)
+        val ultraInterval = com.example.data.model.computeNeedsTickIntervalMs(5.0f)
+        assertEquals(72_000L, normalInterval)
+        assertTrue("Ultra speed interval must remain >= 45s", ultraInterval >= 45_000L)
+
+        // Sleeping pauses all need drain
+        val sleepDecay = com.example.data.model.computeNeedsDecay(
+            com.example.data.model.NeedsDecayContext(
+                tickNumber = 6,
+                traits = emptySet(),
+                isSleeping = true,
+                isBathing = false,
+                isSeated = false,
+                hasActiveHomeActivity = true,
+                isInsideHouse = true,
+                isInsideBuildingInterior = false,
+                isWorking = false,
+                satietyShieldTicks = 0,
+                energyShieldTicks = 0
+            )
+        )
+        assertEquals(0, sleepDecay.hungerDelta)
+        assertEquals(0, sleepDecay.energyDelta)
+        assertEquals(0, sleepDecay.hygieneDelta)
+
+        // Satiety & Energy shields protect bars and mark shields for consumption
+        val shieldedDecay = com.example.data.model.computeNeedsDecay(
+            com.example.data.model.NeedsDecayContext(
+                tickNumber = 1,
+                traits = emptySet(),
+                isSleeping = false,
+                isBathing = false,
+                isSeated = false,
+                hasActiveHomeActivity = false,
+                isInsideHouse = false,
+                isInsideBuildingInterior = false,
+                isWorking = false,
+                satietyShieldTicks = 3,
+                energyShieldTicks = 2
+            )
+        )
+        assertEquals(0, shieldedDecay.hungerDelta)
+        assertEquals(0, shieldedDecay.energyDelta)
+        assertTrue(shieldedDecay.consumeSatietyShield)
+        assertTrue(shieldedDecay.consumeEnergyShield)
+
+        // Seated/working pauses energy drain even without shields
+        val seatedDecay = com.example.data.model.computeNeedsDecay(
+            com.example.data.model.NeedsDecayContext(
+                tickNumber = 1,
+                traits = emptySet(),
+                isSleeping = false,
+                isBathing = false,
+                isSeated = true,
+                hasActiveHomeActivity = false,
+                isInsideHouse = false,
+                isInsideBuildingInterior = true,
+                isWorking = false,
+                satietyShieldTicks = 0,
+                energyShieldTicks = 0
+            )
+        )
+        assertEquals(0, seatedDecay.energyDelta)
+        assertEquals(0, seatedDecay.hungerDelta) // odd tick indoors halves hunger drain
+    }
 }
+

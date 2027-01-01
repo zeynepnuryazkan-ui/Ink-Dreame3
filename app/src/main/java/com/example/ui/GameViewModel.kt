@@ -135,6 +135,8 @@ import com.example.data.model.INTERIOR_SPAWN_Z
 import com.example.data.model.InteriorKind
 import com.example.data.model.InteriorStation
 import com.example.data.model.InteriorStationKind
+import com.example.data.model.NeedsDecayContext
+import com.example.data.model.ShopProductIcon
 import com.example.data.model.ShoppingReceipt
 import com.example.data.model.buildInteriorForFerrySpot
 import com.example.data.model.buildInteriorForForeignSpot
@@ -142,6 +144,8 @@ import com.example.data.model.buildInteriorForModaVenue
 import com.example.data.model.canEnterModaVenueInterior
 import com.example.data.model.clampAndResolveInteriorWalk
 import com.example.data.model.computeCartPricing
+import com.example.data.model.computeNeedsDecay
+import com.example.data.model.computeNeedsTickIntervalMs
 import com.example.data.model.dailyStockLimitForProduct
 import com.example.data.model.effectiveUnitShopPrice
 import com.example.data.model.findNearestInteriorStation
@@ -742,6 +746,22 @@ class GameViewModel(
 
     private val _nearbyInteriorStation = MutableStateFlow<InteriorStation?>(null)
     val nearbyInteriorStation = _nearbyInteriorStation.asStateFlow()
+
+    // Satiety & Energy protection ticks ("Tokluk" & "Dinçlik" koruması)
+    private val _satietyShieldTicks = MutableStateFlow(0)
+    val satietyShieldTicks = _satietyShieldTicks.asStateFlow()
+
+    private val _energyShieldTicks = MutableStateFlow(0)
+    val energyShieldTicks = _energyShieldTicks.asStateFlow()
+
+    private fun grantNeedsShields(satietyTicks: Int = 0, energyTicks: Int = 0) {
+        if (satietyTicks > 0) {
+            _satietyShieldTicks.value = (_satietyShieldTicks.value + satietyTicks).coerceAtMost(8)
+        }
+        if (energyTicks > 0) {
+            _energyShieldTicks.value = (_energyShieldTicks.value + energyTicks).coerceAtMost(8)
+        }
+    }
 
     private val _playerCarryingBag = MutableStateFlow(false)
     val playerCarryingBag = _playerCarryingBag.asStateFlow()
@@ -1353,7 +1373,7 @@ class GameViewModel(
                 }
 
                 val currentProfile = (profileState.value as? ProfileUiState.Ready)?.profile
-                val needsInterval = (28000f / speedMul.coerceAtMost(2.0f).coerceAtLeast(0.5f)).toLong()
+                val needsInterval = computeNeedsTickIntervalMs(speedMul)
                 if (currentProfile != null && speedMul > 0f && now - lastNeedsDecayMs > needsInterval) {
                     lastNeedsDecayMs = now
                     tickSimNeeds(currentProfile)
@@ -1657,27 +1677,43 @@ class GameViewModel(
 
     private fun tickSimNeeds(profile: PlayerProfile) {
         needsTickCounter++
-        val traits = profile.traitList()
-        val energyDrop = if (traits.contains(SimTrait.ACTIVE)) 1 else 2
-        val hygieneDrop = if (traits.contains(SimTrait.NEAT)) {
-            if (needsTickCounter % 3 == 0) 1 else 0
-        } else {
-            if (needsTickCounter % 2 == 0) 1 else 0
+        val decay = computeNeedsDecay(
+            NeedsDecayContext(
+                tickNumber = needsTickCounter,
+                traits = profile.traitList().toSet(),
+                isSleeping = _isSleeping.value,
+                isBathing = _isBathing.value,
+                isSeated = _isSeated.value,
+                hasActiveHomeActivity = _activeHomeActivity.value != null,
+                isInsideHouse = isInsideHouse(_playerX.value, _playerZ.value),
+                isInsideBuildingInterior = _activeInterior.value != null,
+                isWorking = profile.isWorking,
+                satietyShieldTicks = _satietyShieldTicks.value,
+                energyShieldTicks = _energyShieldTicks.value
+            )
+        )
+        if (decay.consumeSatietyShield && _satietyShieldTicks.value > 0) {
+            _satietyShieldTicks.value = (_satietyShieldTicks.value - 1).coerceAtLeast(0)
         }
-        val hungerDrop = 1
-        val funDrop = if (traits.contains(SimTrait.CHEERFUL) || needsTickCounter % 2 != 0) 0 else 1
-        val insideHouse = isInsideHouse(_playerX.value, _playerZ.value)
-        val comfortBonus = if (insideHouse) 1 else 0
+        if (decay.consumeEnergyShield && _energyShieldTicks.value > 0) {
+            _energyShieldTicks.value = (_energyShieldTicks.value - 1).coerceAtLeast(0)
+        }
+
+        if (decay.hungerDelta == 0 && decay.energyDelta == 0 && decay.hygieneDelta == 0 &&
+            decay.funDelta == 0 && decay.socialDelta == 0
+        ) {
+            return
+        }
 
         viewModelScope.launch {
             repository.updateProfileFields(
                 currentUserId,
                 mapOf(
-                    "hunger" to (profile.hunger - hungerDrop).coerceIn(0, 100),
-                    "energy" to (profile.energy - energyDrop).coerceIn(0, 100),
-                    "hygiene" to (profile.hygiene - hygieneDrop).coerceIn(0, 100),
-                    "funNeed" to (profile.funNeed - funDrop + comfortBonus).coerceIn(0, 100),
-                    "socialNeed" to (profile.socialNeed - if (needsTickCounter % 2 == 0) 1 else 0).coerceIn(0, 100)
+                    "hunger" to (profile.hunger + decay.hungerDelta).coerceIn(0, 100),
+                    "energy" to (profile.energy + decay.energyDelta).coerceIn(0, 100),
+                    "hygiene" to (profile.hygiene + decay.hygieneDelta).coerceIn(0, 100),
+                    "funNeed" to (profile.funNeed + decay.funDelta).coerceIn(0, 100),
+                    "socialNeed" to (profile.socialNeed + decay.socialDelta).coerceIn(0, 100)
                 )
             )
         }
@@ -1740,6 +1776,7 @@ class GameViewModel(
                 val nextLevel = (profile.careerLevel + 1).coerceAtMost(5)
                 val promoted = nextLevel > profile.careerLevel
                 shiftEventShownThisShift = false
+                val shiftEnergyCost = if (traits.contains(SimTrait.ACTIVE)) 5 else 7
                 repository.updateProfileFields(
                     currentUserId,
                     mapOf(
@@ -1747,7 +1784,7 @@ class GameViewModel(
                         "workProgress" to 0,
                         "careerLevel" to nextLevel,
                         "money" to (profile.money + pay),
-                        "energy" to (profile.energy - 14).coerceAtLeast(10),
+                        "energy" to (profile.energy - shiftEnergyCost).coerceAtLeast(15),
                         "reputation" to (profile.reputation + if (promoted) 15 else 5)
                     )
                 )
@@ -2861,14 +2898,18 @@ class GameViewModel(
         viewModelScope.launch {
             when (act.kind) {
                 FurnitureKind.BED -> {
+                    grantNeedsShields(energyTicks = 5)
                     showToast(
-                        if (act.withSpouseName.isNotBlank()) "Günaydın! ${act.withSpouseName} ile harika uyudun ♥ (+%100 Enerji)"
-                        else "İyi uyudun! Enerjin %100 doldu ☀",
+                        if (act.withSpouseName.isNotBlank()) "Günaydın! ${act.withSpouseName} ile harika uyudun ♥ (5 tur Dinçlik Koruması)"
+                        else "İyi uyudun! Enerjin %100 doldu · 5 tur Dinçlik Koruması ☀",
                         "#4F6F61"
                     )
                 }
                 FurnitureKind.SHOWER -> showToast("Ferahlatıcı duş tamamlandı! Hijyen yenilendi.", "#4F93A8")
-                FurnitureKind.BATHTUB -> showToast("Köpüklü banyo keyfi bitti! Tertemiz ve mutlusun.", "#4F93A8")
+                FurnitureKind.BATHTUB -> {
+                    grantNeedsShields(energyTicks = 2)
+                    showToast("Köpüklü banyo keyfi bitti! Tertemiz ve dinçsin.", "#4F93A8")
+                }
                 FurnitureKind.STOVE -> {
                     val bonus = if (profile?.traitList()?.contains(SimTrait.FOODIE) == true) 15 else 0
                     repository.addInventoryItem(currentUserId, InventoryCategory.MEAL, "meal_home_${Random.nextInt(1, 4)}", "Ev Yapımı Akşam Yemeği", 180L)
@@ -2877,6 +2918,7 @@ class GameViewModel(
                         showToast("Yemek hazır! Şimdi masada yiyorsun${if (bonus > 0) " (Gurme bonusu!)" else ""}.", "#C99A4E")
                         executeFurnitureEffect(dining, withSpouse = false, eatingServedMeal = true)
                     } else {
+                        grantNeedsShields(satietyTicks = 4)
                         showToast("Lezzetli yemek pişirdin ve envantere porsiyon ekledin!", "#C99A4E")
                     }
                 }
@@ -2891,19 +2933,31 @@ class GameViewModel(
                     }
                     showToast("Piyano resitali bitti! +4 İtibar", "#C99A4E")
                 }
-                FurnitureKind.DINING_TABLE -> showToast(
-                    if (act.isEatingServedMeal) "Afiyet olsun! Taze pişmiş yemeğini bitirdin."
-                    else "Masada keyifle yemek yedin!",
-                    "#4F6F61"
-                )
-                FurnitureKind.SOFA -> showToast(
-                    if (act.withSpouseName.isNotBlank()) "${act.withSpouseName} ile harika dinlendin ♥"
-                    else "Kanepede dinlendin, enerjin tazelendi!",
-                    "#4F6F61"
-                )
+                FurnitureKind.DINING_TABLE -> {
+                    grantNeedsShields(satietyTicks = if (act.isEatingServedMeal) 6 else 4, energyTicks = 2)
+                    showToast(
+                        if (act.isEatingServedMeal) "Afiyet olsun! Taze pişmiş yemeğini bitirdin (Tokluk Koruması)."
+                        else "Masada keyifle yemek yedin! (Tokluk Koruması)",
+                        "#4F6F61"
+                    )
+                }
+                FurnitureKind.SOFA -> {
+                    grantNeedsShields(energyTicks = 3)
+                    showToast(
+                        if (act.withSpouseName.isNotBlank()) "${act.withSpouseName} ile harika dinlendin ♥"
+                        else "Kanepede dinlendin, enerjin ve direncin tazelendi!",
+                        "#4F6F61"
+                    )
+                }
                 FurnitureKind.TV_UNIT -> showToast("Film bitti, çok eğlendin!", "#4675D8")
-                FurnitureKind.FRIDGE -> showToast("Atıştırmalık yedin!", "#4F6F61")
-                FurnitureKind.ESPRESSO -> showToast("Taze espresso içtin! +Enerji, +İlham", "#C99A4E")
+                FurnitureKind.FRIDGE -> {
+                    grantNeedsShields(satietyTicks = 4)
+                    showToast("Atıştırmalık yedin! (4 tur Tokluk Koruması)", "#4F6F61")
+                }
+                FurnitureKind.ESPRESSO -> {
+                    grantNeedsShields(energyTicks = 5)
+                    showToast("Taze espresso içtin! +Enerji & 5 tur Dinçlik Koruması", "#C99A4E")
+                }
                 FurnitureKind.TOILET -> showToast("El yüz yıkandı, ferahladın!", "#4F93A8")
                 FurnitureKind.BOOKCASE -> showToast("Keyifli okuma tamamlandı! +İlham", "#2F6E7E")
                 FurnitureKind.CRIB -> showToast("Bebeğinle ilgilendin, çok mutlu oldu!", "#E5B96B")
@@ -3836,8 +3890,9 @@ class GameViewModel(
             InventoryCategory.MEAL -> {
                 viewModelScope.launch {
                     repository.consumeInventoryItem(item)
-                    repository.updateProfileFields(currentUserId, mapOf("hunger" to (profile.hunger + 45).coerceAtMost(100), "energy" to (profile.energy + 12).coerceAtMost(100)))
-                    showToast("${item.title} yendi! +45 Açlık", "#4F6F61")
+                    repository.updateProfileFields(currentUserId, mapOf("hunger" to (profile.hunger + 48).coerceAtMost(100), "energy" to (profile.energy + 18).coerceAtMost(100)))
+                    grantNeedsShields(satietyTicks = 5, energyTicks = 2)
+                    showToast("${item.title} yendi! +48 Açlık · Tokluk Koruması", "#4F6F61")
                 }
             }
             InventoryCategory.FURNITURE -> {
@@ -4423,7 +4478,7 @@ class GameViewModel(
             repository.updateProfileFields(
                 currentUserId,
                 mapOf(
-                    "energy" to (profile.energy - 8).coerceAtLeast(10),
+                    "energy" to (profile.energy - 4).coerceAtLeast(10),
                     "inspiration" to (profile.inspiration + 10).coerceAtMost(100),
                     "reputation" to (profile.reputation + 8)
                 )
@@ -5569,6 +5624,10 @@ class GameViewModel(
                     "inspiration" to (profile.inspiration + keeper.specialTreatInspiration).coerceAtMost(100)
                 )
             )
+            grantNeedsShields(
+                satietyTicks = if (keeper.specialTreatHunger >= 10) 3 else 0,
+                energyTicks = if (keeper.specialTreatEnergy >= 10) 3 else 0
+            )
         }
         showToast("${keeper.name} ikram etti: ${keeper.specialTreatName}! (Ücretsiz)", "#C99A4E")
     }
@@ -5605,11 +5664,15 @@ class GameViewModel(
                         "inspiration" to (profile.inspiration + product.inspirationGain).coerceAtMost(100)
                     )
                 )
+                val sTicks = if (product.hungerGain >= 14) (product.hungerGain / 8).coerceIn(2, 6) else 0
+                val eTicks = if (product.energyGain >= 14 || product.icon == ShopProductIcon.TEA) (product.energyGain / 7).coerceIn(2, 5) else 0
+                grantNeedsShields(satietyTicks = sTicks, energyTicks = eTicks)
                 val effects = buildList {
                     if (product.hungerGain > 0) add("+${product.hungerGain} Açlık")
                     if (product.energyGain > 0) add("+${product.energyGain} Enerji")
                     if (product.inspirationGain > 0) add("+${product.inspirationGain} İlham")
                     if (product.funGain > 0) add("+${product.funGain} Eğlence")
+                    if (sTicks > 0 || eTicks > 0) add("Koruma")
                 }.joinToString(", ")
                 val discNote = if (discountPct > 0) " · %$discountPct müdavim indirimi" else ""
                 showToast("${product.title} alındı ($finalPrice ₺$discNote)! ($effects)", "#2E8B57")
@@ -5881,12 +5944,13 @@ class GameViewModel(
                                 currentUserId,
                                 mapOf(
                                     "inspiration" to (profile.inspiration + 20).coerceAtMost(100),
-                                    "energy" to (profile.energy + 16).coerceAtMost(100),
+                                    "energy" to (profile.energy + 18).coerceAtMost(100),
                                     "funNeed" to (profile.funNeed + 14).coerceAtMost(100)
                                 )
                             )
+                            grantNeedsShields(energyTicks = 3)
                         }
-                        showToast("Pencere kenarında not defteri & kahve keyfi! (+20 İlham, +16 Enerji)", "#C99A4E")
+                        showToast("Pencere kenarında not defteri & kahve keyfi! (+20 İlham, +18 Enerji)", "#C99A4E")
                     }
                 } else if (interior.ferrySpot != null) {
                     performFerrySpotAction(interior.ferrySpot, secondary = false)
@@ -5899,13 +5963,14 @@ class GameViewModel(
                                 currentUserId,
                                 mapOf(
                                     "money" to (profile.money - 90L),
-                                    "hunger" to (profile.hunger + 34).coerceAtMost(100),
-                                    "energy" to (profile.energy + 24).coerceAtMost(100),
+                                    "hunger" to (profile.hunger + 36).coerceAtMost(100),
+                                    "energy" to (profile.energy + 26).coerceAtMost(100),
                                     "socialNeed" to (profile.socialNeed + 18).coerceAtMost(100),
                                     "inspiration" to (profile.inspiration + 12).coerceAtMost(100)
                                 )
                             )
-                            showToast("Moda Kafe'de taze espresso & kruvasan! +34 Açlık, +24 Enerji", "#C99A4E")
+                            grantNeedsShields(satietyTicks = 4, energyTicks = 4)
+                            showToast("Moda Kafe'de taze espresso & kruvasan! +36 Açlık, +26 Enerji", "#C99A4E")
                         }
                     } else showToast("Kafe siparişi için 90 ₺ gerekli.", "#A84A35")
                 }
@@ -6018,12 +6083,13 @@ class GameViewModel(
                             mapOf(
                                 "money" to (profile.money - cost).coerceAtLeast(0L),
                                 "hunger" to (profile.hunger + 34).coerceAtMost(100),
-                                "energy" to (profile.energy + 22).coerceAtMost(100),
+                                "energy" to (profile.energy + 24).coerceAtMost(100),
                                 "inspiration" to (profile.inspiration + 14).coerceAtMost(100)
                             )
                         )
+                        grantNeedsShields(satietyTicks = 4, energyTicks = 4)
                     }
-                    showToast("${spot.title}: Sıcak kahve & atıştırmalık! (+34 Açlık, +22 Enerji, +14 İlham)", "#B96A42")
+                    showToast("${spot.title}: Sıcak kahve & atıştırmalık! (+34 Açlık, +24 Enerji)", "#B96A42")
                 }
             }
             FerrySpotCategory.BAKERY -> {
@@ -6038,6 +6104,7 @@ class GameViewModel(
                                 "funNeed" to (profile.funNeed + 16).coerceAtMost(100)
                             )
                         )
+                        grantNeedsShields(satietyTicks = 5, energyTicks = 3)
                         showToast("${spot.title}: Fıstıklı baklava & çay! (+44 Açlık, +28 Enerji)", "#D4882A")
                     } else {
                         repository.updateProfileFields(
@@ -6243,6 +6310,7 @@ class GameViewModel(
                                 "inspiration" to (profile.inspiration + 18).coerceAtMost(100)
                             )
                         )
+                        grantNeedsShields(satietyTicks = 4, energyTicks = 4)
                     }
                     showToast("${spot.title}: ${spot.route.cafeTreatName}! (+36 Açlık, +24 Enerji, +18 İlham)", spot.route.accentHex)
                 }
@@ -6259,6 +6327,7 @@ class GameViewModel(
                                 "funNeed" to (profile.funNeed + 16).coerceAtMost(100)
                             )
                         )
+                        grantNeedsShields(satietyTicks = 5, energyTicks = 3)
                         showToast("${spot.title}: Yöresel lezzet! (+46 Açlık, +28 Enerji)", "#D4882A")
                     } else {
                         repository.updateProfileFields(
@@ -6499,7 +6568,7 @@ class GameViewModel(
                         currentUserId,
                         mapOf(
                             "inspiration" to (profile.inspiration + 22).coerceAtMost(100),
-                            "energy" to (profile.energy - 8).coerceAtLeast(10),
+                            "energy" to (profile.energy - 4).coerceAtLeast(10),
                             "funNeed" to (profile.funNeed + 14).coerceAtMost(100)
                         )
                     )
@@ -6638,10 +6707,11 @@ class GameViewModel(
                     "money" to (profile.money - cost),
                     "hunger" to (profile.hunger + 34).coerceAtMost(100),
                     "inspiration" to (profile.inspiration + 26).coerceAtMost(100),
-                    "energy" to (profile.energy + 18).coerceAtMost(100),
+                    "energy" to (profile.energy + 20).coerceAtMost(100),
                     "funNeed" to (profile.funNeed + 20).coerceAtMost(100)
                 )
             )
+            grantNeedsShields(satietyTicks = 4, energyTicks = 3)
         }
         _activeVehicleSession.value = session.copy(diningCarEnjoyed = true)
         VehicleAudioPlayer.playBoardChime()
@@ -6669,7 +6739,7 @@ class GameViewModel(
                     currentUserId,
                     mapOf(
                         "inspiration" to (profile.inspiration + inspBonus).coerceAtMost(100),
-                        "energy" to (profile.energy - 6).coerceAtLeast(10),
+                        "energy" to (profile.energy - 3).coerceAtLeast(10),
                         "funNeed" to (profile.funNeed + 14).coerceAtMost(100)
                     )
                 )

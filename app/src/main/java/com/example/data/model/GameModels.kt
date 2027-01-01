@@ -1510,3 +1510,93 @@ enum class BusinessIndustry(
     POLITICS("Siyaset & Meclis", 150000L, 7500L, "Kadıköy belediye meclisi ve vergi politikaları yönetimi.")
 }
 
+data class NeedsDecayContext(
+    val tickNumber: Int,
+    val traits: Set<SimTrait>,
+    val isSleeping: Boolean,
+    val isBathing: Boolean,
+    val isSeated: Boolean,
+    val hasActiveHomeActivity: Boolean,
+    val isInsideHouse: Boolean,
+    val isInsideBuildingInterior: Boolean,
+    val isWorking: Boolean,
+    val satietyShieldTicks: Int,
+    val energyShieldTicks: Int
+)
+
+data class NeedsDecayResult(
+    val hungerDelta: Int,
+    val energyDelta: Int,
+    val hygieneDelta: Int,
+    val funDelta: Int,
+    val socialDelta: Int,
+    val consumeSatietyShield: Boolean,
+    val consumeEnergyShield: Boolean
+)
+
+fun computeNeedsTickIntervalMs(speedMul: Float): Long {
+    // Base interval 72s at 1x speed, with fast-forward decay capped at 1.45x (~49.6s minimum)
+    return (72_000f / speedMul.coerceIn(0.6f, 1.45f)).toLong()
+}
+
+fun computeNeedsDecay(ctx: NeedsDecayContext): NeedsDecayResult {
+    // Actively sleeping, bathing, or performing a home furniture activity pauses bar drain
+    if (ctx.isSleeping || ctx.isBathing || ctx.hasActiveHomeActivity) {
+        return NeedsDecayResult(
+            hungerDelta = 0,
+            energyDelta = 0,
+            hygieneDelta = 0,
+            funDelta = 0,
+            socialDelta = 0,
+            consumeSatietyShield = false,
+            consumeEnergyShield = false
+        )
+    }
+
+    val indoorsOrSeated = ctx.isSeated || ctx.isInsideHouse || ctx.isInsideBuildingInterior
+
+    val consumeSatiety = ctx.satietyShieldTicks > 0
+    val hungerDelta = when {
+        consumeSatiety -> 0
+        indoorsOrSeated || ctx.traits.contains(SimTrait.FOODIE) -> if (ctx.tickNumber % 2 == 0) -1 else 0
+        else -> -1
+    }
+
+    val consumeEnergy = ctx.energyShieldTicks > 0
+    val energyDelta = when {
+        consumeEnergy -> 0
+        ctx.isSeated || ctx.isWorking -> 0
+        ctx.isInsideHouse || ctx.isInsideBuildingInterior || ctx.traits.contains(SimTrait.ACTIVE) ->
+            if (ctx.tickNumber % 2 == 0) -1 else 0
+        else -> -1
+    }
+
+    val hygieneMod = if (ctx.traits.contains(SimTrait.NEAT)) 4 else 3
+    val hygieneDelta = if (ctx.tickNumber % hygieneMod == 0) -1 else 0
+
+    val funDelta = when {
+        ctx.isInsideHouse || ctx.isInsideBuildingInterior -> if (ctx.tickNumber % 2 == 0) 1 else 0
+        ctx.traits.contains(SimTrait.CHEERFUL) -> 0
+        ctx.tickNumber % 3 == 0 -> -1
+        else -> 0
+    }
+
+    val socialMod = if (ctx.traits.contains(SimTrait.SOCIAL_BUTTERFLY)) 4 else 3
+    val socialDelta = when {
+        ctx.isInsideBuildingInterior -> 0
+        ctx.tickNumber % socialMod == 0 -> -1
+        else -> 0
+    }
+
+    return NeedsDecayResult(
+        hungerDelta = hungerDelta,
+        energyDelta = energyDelta,
+        hygieneDelta = hygieneDelta,
+        funDelta = funDelta,
+        socialDelta = socialDelta,
+        consumeSatietyShield = consumeSatiety,
+        consumeEnergyShield = consumeEnergy
+    )
+}
+
+

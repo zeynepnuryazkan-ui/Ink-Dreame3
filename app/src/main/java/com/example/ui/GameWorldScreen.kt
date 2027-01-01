@@ -193,6 +193,8 @@ fun GameWorldScreen(
     val simNpcs by viewModel.liveNpcs.collectAsStateWithLifecycle()
     val liveCats by viewModel.liveCats.collectAsStateWithLifecycle()
     val inventory by viewModel.inventoryItems.collectAsStateWithLifecycle()
+    val satietyShieldTicks by viewModel.satietyShieldTicks.collectAsStateWithLifecycle()
+    val energyShieldTicks by viewModel.energyShieldTicks.collectAsStateWithLifecycle()
 
     val activeDrawer by viewModel.activeDrawer.collectAsStateWithLifecycle()
     val isBuildMode by viewModel.isBuildMode.collectAsStateWithLifecycle()
@@ -853,7 +855,9 @@ fun GameWorldScreen(
                             onOpenCourthouse = viewModel::openCourthouse,
                             onOpenExpansion = { viewModel.openPanel(ActivePanel.EXPANSION) },
                             onSignPrenup = viewModel::signPrenupAgreement,
-                            onUpgradeHomeTier = viewModel::upgradeHomeTier
+                            onUpgradeHomeTier = viewModel::upgradeHomeTier,
+                            satietyShieldTicks = satietyShieldTicks,
+                            energyShieldTicks = energyShieldTicks
                         )
                     }
 

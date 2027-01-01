@@ -323,6 +323,8 @@ fun SimsDrawerPanel(
     onOpenExpansion: () -> Unit = {},
     onSignPrenup: () -> Unit = {},
     onUpgradeHomeTier: () -> Unit = {},
+    satietyShieldTicks: Int = 0,
+    energyShieldTicks: Int = 0,
     modifier: Modifier = Modifier
 ) {
     if (tab == HudDrawerTab.NONE || tab == HudDrawerTab.BUILD) return
@@ -364,6 +366,68 @@ fun SimsDrawerPanel(
                         DrawerNeedBar("Eğlence", profile.funNeed, BrassGold)
                         DrawerNeedBar("Sosyal", profile.socialNeed, RoseWedding)
                         DrawerNeedBar("İlham", profile.inspiration, MarmaraTeal)
+
+                        if (satietyShieldTicks > 0 || energyShieldTicks > 0) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (satietyShieldTicks > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = Color(0xFFE07A48).copy(alpha = 0.16f),
+                                        border = BorderStroke(1.dp, Color(0xFFE07A48).copy(alpha = 0.55f))
+                                    ) {
+                                        Text(
+                                            text = "Tokluk Koruması ($satietyShieldTicks tur)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = InkNavy,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                if (energyShieldTicks > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = ModaSage.copy(alpha = 0.16f),
+                                        border = BorderStroke(1.dp, ModaSage.copy(alpha = 0.55f))
+                                    ) {
+                                        Text(
+                                            text = "Dinçlik Koruması ($energyShieldTicks tur)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = InkNavy,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        val firstMeal = inventory.firstOrNull { it.category == InventoryCategory.MEAL }
+                        if (firstMeal != null && (profile.hunger < 85 || profile.energy < 85)) {
+                            OutlinedButton(
+                                onClick = { onUseInventoryItem(firstMeal) },
+                                border = BorderStroke(1.dp, ModaSage),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("needs_quick_eat_button")
+                            ) {
+                                Text(
+                                    text = "Çantadan Atıştır: ${firstMeal.title} (+48 Açlık)",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkNavy,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
 
                         Text(
                             text = "Özellikler: " + profile.traitList().joinToString(" · ") { it.label },
