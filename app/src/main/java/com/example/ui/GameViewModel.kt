@@ -101,10 +101,14 @@ import com.example.data.model.homeTierSpecFor
 import com.example.data.model.isInsideHouse
 import com.example.data.model.FerryDistrictSpot
 import com.example.data.model.FerrySpotCategory
+import com.example.data.model.ForeignDistrictSpot
 import com.example.data.model.clampAndResolveFerryWalk
+import com.example.data.model.clampAndResolveForeignWalk
 import com.example.data.model.ferryDistrictBounds
 import com.example.data.model.ferrySpotsForRoute
 import com.example.data.model.findNearestFerrySpot
+import com.example.data.model.findNearestForeignSpot
+import com.example.data.model.foreignSpotsForRoute
 import com.example.data.model.resolveFurnitureCollision
 import com.example.data.model.resolveWallCollision
 import com.example.data.model.wallEdgeWorldCenter
@@ -639,6 +643,15 @@ class GameViewModel(
     private val _nearbyFerrySpot = MutableStateFlow<FerryDistrictSpot?>(null)
     val nearbyFerrySpot = _nearbyFerrySpot.asStateFlow()
 
+    private val _discoveredForeignSpots = MutableStateFlow<Set<String>>(emptySet())
+    val discoveredForeignSpots = _discoveredForeignSpots.asStateFlow()
+
+    private val _activeForeignVenueSpot = MutableStateFlow<ForeignDistrictSpot?>(null)
+    val activeForeignVenueSpot = _activeForeignVenueSpot.asStateFlow()
+
+    private val _nearbyForeignSpot = MutableStateFlow<ForeignDistrictSpot?>(null)
+    val nearbyForeignSpot = _nearbyForeignSpot.asStateFlow()
+
     private val _showExpandedMiniMap = MutableStateFlow(false)
     val showExpandedMiniMap = _showExpandedMiniMap.asStateFlow()
 
@@ -669,6 +682,7 @@ class GameViewModel(
     private var pendingForeignSpot: ForeignPlazaSpot? = null
     private var pendingFerrySpot: ForeignPlazaSpot? = null
     private var pendingFerryVenueSpot: FerryDistrictSpot? = null
+    private var pendingForeignVenueSpot: ForeignDistrictSpot? = null
     private val pendingTourQueue = ArrayDeque<TourWaypoint>()
     private var pendingNextTourStop: TourWaypoint? = null
     private var activeTourInspect: TourWaypoint? = null
@@ -1014,6 +1028,7 @@ class GameViewModel(
                         pendingForeignSpot = null
                         pendingFerrySpot = null
                         pendingFerryVenueSpot = null
+                        pendingForeignVenueSpot = null
                         clearTourState()
                         playerStuckTimer = 0f
                     } else if (activeTourInspect != null) {
@@ -1115,19 +1130,23 @@ class GameViewModel(
                                     pendingFerryVenueSpot = null
                                     openFerrySpotInteraction(spot)
                                 }
+                                pendingForeignVenueSpot?.let { spot ->
+                                    pendingForeignVenueSpot = null
+                                    openForeignSpotInteraction(spot)
+                                }
                             }
                         }
                     }
 
                     val mag = hypot(worldMx, worldMz)
                     if (mag > 0.08f) {
-                        val inForeign = _dockedForeignRoute.value != null
+                        val dockedForeign = _dockedForeignRoute.value
                         val dockedFerry = _dockedFerryRoute.value
                         val moveSpeed = (if (_isSprinting.value) 7.4f else 4.2f) * speedMul.coerceAtLeast(1f)
                         val proposedX = _playerX.value + worldMx * moveSpeed * rawDt
                         val proposedZ = _playerZ.value + worldMz * moveSpeed * rawDt
                         val (rawNextX, rawNextZ) = when {
-                            inForeign -> proposedX.coerceIn(-19.5f, 19.5f) to proposedZ.coerceIn(-84.5f, -64f)
+                            dockedForeign != null -> clampAndResolveForeignWalk(dockedForeign, _playerX.value, _playerZ.value, proposedX, proposedZ)
                             dockedFerry != null -> ferryWalkBounds(dockedFerry, _playerX.value, _playerZ.value, proposedX, proposedZ)
                             else -> proposedX.coerceIn(-56f, 56f) to proposedZ.coerceIn(-40f, 29f)
                         }
@@ -1154,7 +1173,7 @@ class GameViewModel(
                                 val nudgeX = _playerX.value - worldMz * 0.55f
                                 val nudgeZ = _playerZ.value + worldMx * 0.55f
                                 val (clampedX, clampedZ) = when {
-                                    inForeign -> nudgeX.coerceIn(-19.5f, 19.5f) to nudgeZ.coerceIn(-84.5f, -64f)
+                                    dockedForeign != null -> clampAndResolveForeignWalk(dockedForeign, _playerX.value, _playerZ.value, nudgeX, nudgeZ)
                                     dockedFerry != null -> ferryWalkBounds(dockedFerry, _playerX.value, _playerZ.value, nudgeX, nudgeZ)
                                     else -> nudgeX.coerceIn(-56f, 56f) to nudgeZ.coerceIn(-40f, 29f)
                                 }
@@ -1179,10 +1198,15 @@ class GameViewModel(
                     _nearbyFerrySpot.value = if (currentDocked != null) {
                         findNearestFerrySpot(currentDocked, _playerX.value, _playerZ.value, maxDist = 2.9f)
                     } else null
+                    val currentForeign = _dockedForeignRoute.value
+                    _nearbyForeignSpot.value = if (currentForeign != null) {
+                        findNearestForeignSpot(currentForeign, _playerX.value, _playerZ.value, maxDist = 3.0f)
+                    } else null
                 } else {
                     _isMoving.value = false
                     _vehiclePrompt.value = null
                     _nearbyFerrySpot.value = null
+                    _nearbyForeignSpot.value = null
                 }
 
                 val currentProfile = (profileState.value as? ProfileUiState.Ready)?.profile
@@ -1696,6 +1720,9 @@ class GameViewModel(
             is RayPickResult.PickedFerryVenueSpot -> {
                 walkToFerrySpot(result.spot)
             }
+            is RayPickResult.PickedForeignVenueSpot -> {
+                walkToForeignSpot(result.spot)
+            }
             is RayPickResult.PickedPool -> {
                 _worldTapTarget.value = WorldTapTarget.SwimmingPool
             }
@@ -1708,11 +1735,12 @@ class GameViewModel(
                 pendingForeignSpot = null
                 pendingFerrySpot = null
                 pendingFerryVenueSpot = null
+                pendingForeignVenueSpot = null
                 clearTourState()
-                val inForeign = _dockedForeignRoute.value != null
+                val dockedForeign = _dockedForeignRoute.value
                 val dockedFerry = _dockedFerryRoute.value
                 val (targetX, targetZ) = when {
-                    inForeign -> result.x.coerceIn(-19.5f, 19.5f) to result.z.coerceIn(-84.5f, -64f)
+                    dockedForeign != null -> clampAndResolveForeignWalk(dockedForeign, _playerX.value, _playerZ.value, result.x, result.z)
                     dockedFerry != null -> ferryWalkBounds(dockedFerry, _playerX.value, _playerZ.value, result.x, result.z)
                     else -> result.x.coerceIn(-55f, 55f) to result.z.coerceIn(-39f, 28f)
                 }
@@ -5247,6 +5275,227 @@ class GameViewModel(
         boardFerry(route)
     }
 
+    fun travelToForeignFromMiniMap(route: InternationalTrainRoute) {
+        _showExpandedMiniMap.value = false
+        if (_dockedForeignRoute.value == route) return
+        openTrainTicketOffice()
+    }
+
+    fun walkToForeignSpot(spot: ForeignDistrictSpot) {
+        if (_dockedForeignRoute.value != spot.route) {
+            _showExpandedMiniMap.value = false
+            openTrainTicketOffice()
+            return
+        }
+        clearTourState()
+        _showExpandedMiniMap.value = false
+        _worldTapTarget.value = null
+        _foreignStopPrompt.value = null
+        _activeForeignVenueSpot.value = null
+        pendingFurnitureUse = null
+        pendingSimInteract = null
+        pendingVenueInteract = null
+        pendingForeignSpot = null
+        pendingFerrySpot = null
+        pendingFerryVenueSpot = null
+        pendingForeignVenueSpot = spot
+        val dist = hypot(spot.doorX - _playerX.value, spot.doorZ - _playerZ.value)
+        if (dist <= 1.8f) {
+            pendingForeignVenueSpot = null
+            openForeignSpotInteraction(spot)
+        } else {
+            // Route smoothly through central open arch passage (x=0, z=-74.5) when crossing front/back rows
+            val crossingRows = (_playerZ.value > -72.8f && spot.doorZ < -77.0f) ||
+                (_playerZ.value < -77.0f && spot.doorZ > -72.8f)
+            if (crossingRows && kotlin.math.abs(_playerX.value) > 2.2f) {
+                pendingSubWaypoint = spot.doorX to spot.doorZ
+                setPlayerWalkDestination(0.0f, -74.5f)
+            } else {
+                pendingSubWaypoint = null
+                setPlayerWalkDestination(spot.doorX, spot.doorZ)
+            }
+            _activeActionLabel.value = "${spot.title} mekanına yürünüyor"
+        }
+    }
+
+    fun openForeignSpotInteraction(spot: ForeignDistrictSpot) {
+        if (spot.id !in _discoveredForeignSpots.value) {
+            _discoveredForeignSpots.value = _discoveredForeignSpots.value + spot.id
+            val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+            if (profile != null) {
+                val updatedCountries = profile.visitedCountryList().toMutableSet().apply { add(spot.route.name) }
+                viewModelScope.launch {
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "visitedCountries" to updatedCountries.joinToString(","),
+                            "inspiration" to (profile.inspiration + spot.discoveryInspiration).coerceAtMost(100),
+                            "reputation" to (profile.reputation + spot.discoveryReputation)
+                        )
+                    )
+                }
+                showToast("Yeni keşif (${spot.route.cityTitle}): ${spot.title}! (+${spot.discoveryInspiration} İlham, +${spot.discoveryReputation} İtibar)", "#C99A4E")
+            }
+        }
+        _activeForeignVenueSpot.value = spot
+    }
+
+    fun closeForeignSpotSheet() {
+        _activeForeignVenueSpot.value = null
+    }
+
+    fun performForeignSpotAction(spot: ForeignDistrictSpot, secondary: Boolean = false) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val cost = if (secondary) spot.secondaryCost else spot.primaryCost
+        if (cost > 0L && profile.money < cost) {
+            showToast("Yeterli bakiye yok ($cost ₺ gerekiyor).", "#D64545")
+            return
+        }
+        _activeForeignVenueSpot.value = null
+
+        when (spot.category) {
+            FerrySpotCategory.BOOKSTORE -> {
+                openPanel(ActivePanel.SHOWCASE)
+            }
+            FerrySpotCategory.PUBLISHER -> {
+                openForeignPublisherPanel()
+            }
+            FerrySpotCategory.CAFE -> {
+                if (!secondary) {
+                    writeAtForeignCityCafe(spot.route)
+                } else {
+                    viewModelScope.launch {
+                        repository.updateProfileFields(
+                            currentUserId,
+                            mapOf(
+                                "money" to (profile.money - cost).coerceAtLeast(0L),
+                                "hunger" to (profile.hunger + 36).coerceAtMost(100),
+                                "energy" to (profile.energy + 24).coerceAtMost(100),
+                                "inspiration" to (profile.inspiration + 18).coerceAtMost(100)
+                            )
+                        )
+                    }
+                    showToast("${spot.title}: ${spot.route.cafeTreatName}! (+36 Açlık, +24 Enerji, +18 İlham)", spot.route.accentHex)
+                }
+            }
+            FerrySpotCategory.BAKERY -> {
+                viewModelScope.launch {
+                    if (!secondary) {
+                        repository.updateProfileFields(
+                            currentUserId,
+                            mapOf(
+                                "money" to (profile.money - cost).coerceAtLeast(0L),
+                                "hunger" to (profile.hunger + 46).coerceAtMost(100),
+                                "energy" to (profile.energy + 28).coerceAtMost(100),
+                                "funNeed" to (profile.funNeed + 16).coerceAtMost(100)
+                            )
+                        )
+                        showToast("${spot.title}: Yöresel lezzet! (+46 Açlık, +28 Enerji)", "#D4882A")
+                    } else {
+                        repository.updateProfileFields(
+                            currentUserId,
+                            mapOf("money" to (profile.money - cost).coerceAtLeast(0L))
+                        )
+                        repository.addInventoryItem(
+                            currentUserId,
+                            InventoryCategory.GIFT,
+                            spot.giftRefKey ?: "gift_${spot.id}",
+                            spot.giftTitle ?: spot.title,
+                            cost
+                        )
+                        showToast("Çantana ${spot.giftTitle ?: spot.title} eklendi!", "#D4882A")
+                    }
+                }
+            }
+            FerrySpotCategory.GALLERY -> {
+                viewModelScope.launch {
+                    if (!secondary) {
+                        repository.updateProfileFields(
+                            currentUserId,
+                            mapOf(
+                                "inspiration" to (profile.inspiration + 32).coerceAtMost(100),
+                                "funNeed" to (profile.funNeed + 18).coerceAtMost(100),
+                                "reputation" to (profile.reputation + 7)
+                            )
+                        )
+                        showToast("${spot.title} sergisini gezdin! (+32 İlham, +18 Eğlence, +7 İtibar)", "#7C3E4F")
+                    } else {
+                        repository.updateProfileFields(
+                            currentUserId,
+                            mapOf("money" to (profile.money - cost).coerceAtLeast(0L))
+                        )
+                        repository.addInventoryItem(
+                            currentUserId,
+                            InventoryCategory.ART,
+                            spot.artRefKey ?: "art_${spot.id}",
+                            spot.artTitle ?: spot.title,
+                            cost
+                        )
+                        showToast("Çantana ${spot.artTitle ?: spot.title} eklendi!", "#7C3E4F")
+                    }
+                }
+            }
+            FerrySpotCategory.MUSIC_SHOP -> {
+                viewModelScope.launch {
+                    if (!secondary) {
+                        repository.updateProfileFields(
+                            currentUserId,
+                            mapOf(
+                                "funNeed" to (profile.funNeed + 34).coerceAtMost(100),
+                                "inspiration" to (profile.inspiration + 18).coerceAtMost(100)
+                            )
+                        )
+                        showToast("${spot.title}: Yerel ezgiler dinledin! (+34 Eğlence, +18 İlham)", "#4B3759")
+                    } else {
+                        repository.updateProfileFields(
+                            currentUserId,
+                            mapOf("money" to (profile.money - cost).coerceAtLeast(0L))
+                        )
+                        repository.addInventoryItem(
+                            currentUserId,
+                            InventoryCategory.GIFT,
+                            spot.giftRefKey ?: "gift_${spot.id}",
+                            spot.giftTitle ?: spot.title,
+                            cost
+                        )
+                        showToast("Çantana ${spot.giftTitle ?: spot.title} eklendi!", "#4B3759")
+                    }
+                }
+            }
+            FerrySpotCategory.STEPS -> {
+                viewModelScope.launch {
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "inspiration" to (profile.inspiration + 24).coerceAtMost(100),
+                            "funNeed" to (profile.funNeed + 16).coerceAtMost(100),
+                            "reputation" to (profile.reputation + 6)
+                        )
+                    )
+                }
+                showToast("${spot.title}: Şehir notlarını kaydettin! (+24 İlham, +6 İtibar)", "#C99A4E")
+            }
+            FerrySpotCategory.LANDMARK -> {
+                if (!secondary) {
+                    exploreForeignCityLandmark(spot.route)
+                } else {
+                    viewModelScope.launch {
+                        repository.updateProfileFields(
+                            currentUserId,
+                            mapOf(
+                                "money" to (profile.money - cost).coerceAtLeast(0L),
+                                "inspiration" to (profile.inspiration + 28).coerceAtMost(100),
+                                "reputation" to (profile.reputation + 10),
+                                "funNeed" to (profile.funNeed + 20).coerceAtMost(100)
+                            )
+                        )
+                    }
+                    showToast("${spot.title}: Harika anı fotoğrafı! (+28 İlham, +10 İtibar)", spot.route.accentHex)
+                }
+            }
+        }
+    }
+
     fun walkToModaVenueFromMiniMap(venue: DistrictVenue) {
         _showExpandedMiniMap.value = false
         if (_dockedFerryRoute.value != null) {
@@ -5598,6 +5847,9 @@ class GameViewModel(
         _worldTapTarget.value = null
         _activePanel.value = ActivePanel.NONE
         _foreignStopPrompt.value = null
+        _activeForeignVenueSpot.value = null
+        _nearbyForeignSpot.value = null
+        pendingForeignVenueSpot = null
         _dockedForeignRoute.value = null
         walkTarget = null
         train.isPlayerControlled = true
@@ -5625,24 +5877,28 @@ class GameViewModel(
 
     private fun tourWaypointsForForeignRoute(route: InternationalTrainRoute): List<TourWaypoint> = when (route) {
         InternationalTrainRoute.PARIS_MILAN -> listOf(
-            TourWaypoint(-13.8f, -76.5f, "Seine kıyısı Bouquinistes kitapçıları geziliyor...", 1.8f, -14.8f, -79.2f),
-            TourWaypoint(0.0f, -75.8f, "Eyfel Silüeti ve Paris meydanı inceleniyor...", 2.5f, 0f, -80.5f),
-            TourWaypoint(13.8f, -75.4f, "Saint-Germain & Metro Kemeri not ediliyor...", 2.0f, 14.8f, -78.5f)
+            TourWaypoint(-14.8f, -79.2f, "Shakespeare & Co. kitapçısı ve Seine sokağı...", 1.8f, -14.8f, -82.4f),
+            TourWaypoint(0.0f, -74.5f, "Passage des Arts kemerinden Eyfel Meydanı'na yürünüyor...", 1.4f, 0f, -82.2f),
+            TourWaypoint(0.0f, -78.6f, "Eyfel Silüeti ve Paris meydanı inceleniyor...", 2.4f, 0f, -82.2f),
+            TourWaypoint(14.8f, -79.2f, "Orsay & Milano Galeri cephesi not ediliyor...", 2.0f, 14.8f, -82.4f)
         )
         InternationalTrainRoute.VIENNA_BUDAPEST -> listOf(
-            TourWaypoint(-13.2f, -75.6f, "Ringstrasse tramvayı ve Stephansdom çan kulesi...", 1.8f, -14.8f, -79.2f),
-            TourWaypoint(0.0f, -75.8f, "Viyana Devlet Operası cephesi geziliyor...", 2.5f, 0f, -80.5f),
-            TourWaypoint(13.5f, -75.8f, "Tuna kıyısı Balıkçı Tabyası burçları...", 2.0f, 14.8f, -79.2f)
+            TourWaypoint(-14.8f, -79.2f, "Donau Edebiyat Kitabevi önü...", 1.8f, -14.8f, -82.4f),
+            TourWaypoint(0.0f, -74.5f, "Ringstrasse revaklı geçidinden yürünüyor...", 1.4f, 0f, -82.2f),
+            TourWaypoint(0.0f, -78.6f, "Viyana Devlet Operası cephesi geziliyor...", 2.4f, 0f, -82.2f),
+            TourWaypoint(14.8f, -79.2f, "Belvedere Sanat Salonu ışıkları...", 2.0f, 14.8f, -82.4f)
         )
         InternationalTrainRoute.SOFIA_BUCHAREST -> listOf(
-            TourWaypoint(-13.2f, -75.8f, "Sofya Ulusal Tiyatrosu ve Sarı Meydan...", 1.8f, -14.8f, -79.2f),
-            TourWaypoint(0.0f, -75.8f, "Aleksandr Nevski altın kubbeleri inceleniyor...", 2.5f, 0f, -80.5f),
-            TourWaypoint(13.5f, -75.8f, "Bükreş Zafer Takı (Arcul de Triumf) altında...", 2.0f, 14.8f, -79.2f)
+            TourWaypoint(-14.8f, -79.2f, "Cărturești kitapçısı ve sarı meydan...", 1.8f, -14.8f, -82.4f),
+            TourWaypoint(0.0f, -74.5f, "Sarı tuğlalı kemerden geçiliyor...", 1.4f, 0f, -82.2f),
+            TourWaypoint(0.0f, -78.6f, "Aleksandr Nevski altın kubbeleri inceleniyor...", 2.4f, 0f, -82.2f),
+            TourWaypoint(14.8f, -79.2f, "Balkan Çağdaş Sanat Galerisi...", 2.0f, 14.8f, -82.4f)
         )
         InternationalTrainRoute.TBILISI_BAKU -> listOf(
-            TourWaypoint(-13.2f, -75.6f, "Abanotubani kubbeli hamamları ve Kura kıyısı...", 1.8f, -14.8f, -79.2f),
-            TourWaypoint(0.0f, -75.8f, "Narikala Kalesi ve oymalı balkonlar...", 2.5f, 0f, -80.5f),
-            TourWaypoint(13.4f, -76.0f, "Bakü Kız Kulesi (Qız Qalası) silüeti...", 2.0f, 14.8f, -79.2f)
+            TourWaypoint(-14.8f, -79.2f, "Kafkas Yazarlar Sahafı önü...", 1.8f, -14.8f, -82.4f),
+            TourWaypoint(0.0f, -74.5f, "Turkuaz balkonlu kervan kemerinden geçiliyor...", 1.4f, 0f, -82.2f),
+            TourWaypoint(0.0f, -78.6f, "Narikala Kalesi ve oymalı balkonlar...", 2.4f, 0f, -82.2f),
+            TourWaypoint(14.8f, -79.2f, "Kura & Hazar Sanat Evi silüeti...", 2.0f, 14.8f, -82.4f)
         )
     }
 

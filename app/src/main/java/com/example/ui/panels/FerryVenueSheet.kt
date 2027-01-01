@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.FerryDistrictSpot
 import com.example.data.model.FerrySpotCategory
+import com.example.data.model.ForeignDistrictSpot
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.EditorialSerif
 import com.example.ui.theme.InkMuted
@@ -74,7 +75,43 @@ fun FerryVenuePromptPill(
     onEnter: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val accent = parseHexColor(spot.category.badgeHex, Terracotta)
+    ExploreVenuePromptPill(
+        shortLabel = spot.shortLabel,
+        badgeHex = spot.category.badgeHex,
+        discovered = discovered,
+        testTag = "ferry_venue_door_prompt_${spot.id}",
+        onEnter = onEnter,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun ForeignVenuePromptPill(
+    spot: ForeignDistrictSpot,
+    discovered: Boolean,
+    onEnter: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    ExploreVenuePromptPill(
+        shortLabel = spot.shortLabel,
+        badgeHex = spot.category.badgeHex,
+        discovered = discovered,
+        testTag = "foreign_venue_door_prompt_${spot.id}",
+        onEnter = onEnter,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun ExploreVenuePromptPill(
+    shortLabel: String,
+    badgeHex: String,
+    discovered: Boolean,
+    testTag: String,
+    onEnter: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = parseHexColor(badgeHex, Terracotta)
     Surface(
         onClick = onEnter,
         shape = RoundedCornerShape(50),
@@ -83,7 +120,7 @@ fun FerryVenuePromptPill(
         shadowElevation = 8.dp,
         modifier = modifier
             .height(48.dp)
-            .testTag("ferry_venue_door_prompt_${spot.id}")
+            .testTag(testTag)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp),
@@ -97,7 +134,7 @@ fun FerryVenuePromptPill(
                 modifier = Modifier.size(18.dp)
             )
             Text(
-                text = "${spot.shortLabel} · İçeri Gir",
+                text = "$shortLabel · İçeri Gir",
                 style = MaterialTheme.typography.labelMedium,
                 color = ParchmentLight,
                 fontWeight = FontWeight.Bold,
@@ -117,8 +154,76 @@ fun FerryVenueSheet(
     onPrimaryAction: () -> Unit,
     onSecondaryAction: () -> Unit
 ) {
+    ExploreVenueSheetBody(
+        title = spot.title,
+        locationLabel = "${spot.route.districtTitle} · ${spot.category.label}",
+        subtitle = spot.subtitle,
+        description = spot.description,
+        category = spot.category,
+        discoveryInspiration = spot.discoveryInspiration,
+        primaryActionLabel = spot.primaryActionLabel,
+        primaryCost = spot.primaryCost,
+        secondaryActionLabel = spot.secondaryActionLabel,
+        secondaryCost = spot.secondaryCost,
+        sheetTestTag = "ferry_venue_sheet_${spot.id}",
+        playerMoney = playerMoney,
+        discovered = discovered,
+        onClose = onClose,
+        onPrimaryAction = onPrimaryAction,
+        onSecondaryAction = onSecondaryAction
+    )
+}
+
+@Composable
+fun ForeignVenueSheet(
+    spot: ForeignDistrictSpot,
+    playerMoney: Long,
+    discovered: Boolean,
+    onClose: () -> Unit,
+    onPrimaryAction: () -> Unit,
+    onSecondaryAction: () -> Unit
+) {
+    ExploreVenueSheetBody(
+        title = spot.title,
+        locationLabel = "${spot.route.cityTitle} (${spot.route.countryLabel}) · ${spot.category.label}",
+        subtitle = spot.subtitle,
+        description = spot.description,
+        category = spot.category,
+        discoveryInspiration = spot.discoveryInspiration,
+        primaryActionLabel = spot.primaryActionLabel,
+        primaryCost = spot.primaryCost,
+        secondaryActionLabel = spot.secondaryActionLabel,
+        secondaryCost = spot.secondaryCost,
+        sheetTestTag = "foreign_venue_sheet_${spot.id}",
+        playerMoney = playerMoney,
+        discovered = discovered,
+        onClose = onClose,
+        onPrimaryAction = onPrimaryAction,
+        onSecondaryAction = onSecondaryAction
+    )
+}
+
+@Composable
+private fun ExploreVenueSheetBody(
+    title: String,
+    locationLabel: String,
+    subtitle: String,
+    description: String,
+    category: FerrySpotCategory,
+    discoveryInspiration: Int,
+    primaryActionLabel: String,
+    primaryCost: Long,
+    secondaryActionLabel: String?,
+    secondaryCost: Long,
+    sheetTestTag: String,
+    playerMoney: Long,
+    discovered: Boolean,
+    onClose: () -> Unit,
+    onPrimaryAction: () -> Unit,
+    onSecondaryAction: () -> Unit
+) {
     BackHandler { onClose() }
-    val accent = parseHexColor(spot.category.badgeHex, Terracotta)
+    val accent = parseHexColor(category.badgeHex, Terracotta)
 
     Box(
         modifier = Modifier
@@ -136,7 +241,7 @@ fun FerryVenueSheet(
             modifier = Modifier
                 .widthIn(max = 580.dp)
                 .fillMaxWidth()
-                .testTag("ferry_venue_sheet_${spot.id}")
+                .testTag(sheetTestTag)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 // Header banner
@@ -156,15 +261,15 @@ fun FerryVenueSheet(
                             .background(accent)
                     ) {
                         Icon(
-                            imageVector = venueIconFor(spot.category),
-                            contentDescription = spot.category.label,
+                            imageVector = venueIconFor(category),
+                            contentDescription = category.label,
                             tint = SurfaceWhite,
                             modifier = Modifier.size(26.dp)
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = spot.title,
+                            text = title,
                             fontFamily = EditorialSerif,
                             fontWeight = FontWeight.Bold,
                             fontSize = 21.sp,
@@ -173,9 +278,11 @@ fun FerryVenueSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${spot.route.districtTitle} · ${spot.category.label}",
+                            text = locationLabel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = BrassGold
+                            color = BrassGold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     IconButton(onClick = onClose, modifier = Modifier.testTag("close_ferry_venue_sheet")) {
@@ -209,7 +316,7 @@ fun FerryVenueSheet(
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = if (discovered) "Keşfedildi" else "İlk Keşif +${spot.discoveryInspiration} İlham",
+                                    text = if (discovered) "Keşfedildi" else "İlk Keşif +$discoveryInspiration İlham",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = InkNavyDeep
@@ -233,13 +340,13 @@ fun FerryVenueSheet(
                     }
 
                     Text(
-                        text = spot.description,
+                        text = description,
                         style = MaterialTheme.typography.bodyMedium,
                         color = InkNavy
                     )
 
                     Text(
-                        text = spot.subtitle,
+                        text = subtitle,
                         style = MaterialTheme.typography.labelMedium,
                         color = InkMuted
                     )
@@ -247,7 +354,7 @@ fun FerryVenueSheet(
                     // Action Buttons
                     Button(
                         onClick = onPrimaryAction,
-                        enabled = spot.primaryCost == 0L || playerMoney >= spot.primaryCost,
+                        enabled = primaryCost == 0L || playerMoney >= primaryCost,
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = SurfaceWhite),
                         modifier = Modifier
@@ -255,19 +362,18 @@ fun FerryVenueSheet(
                             .height(50.dp)
                             .testTag("ferry_venue_primary_action")
                     ) {
-                        val costSuffix = if (spot.primaryCost > 0L) " (${spot.primaryCost} ₺)" else ""
+                        val costSuffix = if (primaryCost > 0L) " ($primaryCost ₺)" else ""
                         Text(
-                            text = "${spot.primaryActionLabel}$costSuffix",
+                            text = "$primaryActionLabel$costSuffix",
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
                         )
                     }
 
-                    val secondary = spot.secondaryActionLabel
-                    if (secondary != null) {
+                    if (secondaryActionLabel != null) {
                         OutlinedButton(
                             onClick = onSecondaryAction,
-                            enabled = spot.secondaryCost == 0L || playerMoney >= spot.secondaryCost,
+                            enabled = secondaryCost == 0L || playerMoney >= secondaryCost,
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.2.dp, accent),
                             modifier = Modifier
@@ -275,9 +381,9 @@ fun FerryVenueSheet(
                                 .height(48.dp)
                                 .testTag("ferry_venue_secondary_action")
                         ) {
-                            val secSuffix = if (spot.secondaryCost > 0L) " (${spot.secondaryCost} ₺)" else ""
+                            val secSuffix = if (secondaryCost > 0L) " ($secondaryCost ₺)" else ""
                             Text(
-                                text = "$secondary$secSuffix",
+                                text = "$secondaryActionLabel$secSuffix",
                                 fontWeight = FontWeight.SemiBold,
                                 color = InkNavy
                             )

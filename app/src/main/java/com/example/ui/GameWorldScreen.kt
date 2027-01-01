@@ -123,6 +123,8 @@ import com.example.ui.panels.FerryVenuePromptPill
 import com.example.ui.panels.FerryVenueSheet
 import com.example.ui.panels.ForeignPublisherSheet
 import com.example.ui.panels.ForeignStopPromptDialog
+import com.example.ui.panels.ForeignVenuePromptPill
+import com.example.ui.panels.ForeignVenueSheet
 import com.example.ui.panels.HospitalSheet
 import com.example.ui.panels.IstanbulDistrictMapSheet
 import com.example.ui.panels.OfflineWelcomeDialog
@@ -215,6 +217,9 @@ fun GameWorldScreen(
     val discoveredFerrySpots by viewModel.discoveredFerrySpots.collectAsStateWithLifecycle()
     val activeFerryVenueSpot by viewModel.activeFerryVenueSpot.collectAsStateWithLifecycle()
     val nearbyFerrySpot by viewModel.nearbyFerrySpot.collectAsStateWithLifecycle()
+    val discoveredForeignSpots by viewModel.discoveredForeignSpots.collectAsStateWithLifecycle()
+    val activeForeignVenueSpot by viewModel.activeForeignVenueSpot.collectAsStateWithLifecycle()
+    val nearbyForeignSpot by viewModel.nearbyForeignSpot.collectAsStateWithLifecycle()
     val showExpandedMiniMap by viewModel.showExpandedMiniMap.collectAsStateWithLifecycle()
     val vehiclePrompt by viewModel.vehiclePrompt.collectAsStateWithLifecycle()
     val courthouseSession by viewModel.courthouseSession.collectAsStateWithLifecycle()
@@ -648,16 +653,18 @@ fun GameWorldScreen(
                 }
             }
 
-            // Live Interactive Mini-Map (Moda & Karaköy / opposite shores)
-            if (!isBuildMode && activeDrawer == HudDrawerTab.NONE && dockedForeignRoute == null) {
+            // Live Interactive Mini-Map (Moda, Karaköy / opposite shores & all 4 countries)
+            if (!isBuildMode && activeDrawer == HudDrawerTab.NONE) {
                 CompactMiniMapOverlay(
                     dockedFerryRoute = dockedFerryRoute,
+                    dockedForeignRoute = dockedForeignRoute,
                     playerX = playerX,
                     playerZ = playerZ,
                     playerFacing = playerFacing,
                     simNpcs = simNpcs,
                     onlinePlayers = onlinePlayers,
                     discoveredSpotIds = discoveredFerrySpots,
+                    discoveredForeignSpotIds = discoveredForeignSpots,
                     timeSec = worldTime,
                     onOpenExpanded = viewModel::toggleExpandedMiniMap,
                     modifier = Modifier
@@ -768,6 +775,13 @@ fun GameWorldScreen(
                                         onEnter = { viewModel.openFerrySpotInteraction(nearSpot) }
                                     )
                                 }
+                                nearbyForeignSpot?.let { nearSpot ->
+                                    ForeignVenuePromptPill(
+                                        spot = nearSpot,
+                                        discovered = nearSpot.id in discoveredForeignSpots,
+                                        onEnter = { viewModel.openForeignSpotInteraction(nearSpot) }
+                                    )
+                                }
                                 vehiclePrompt?.let { prompt ->
                                     VehicleProximityPill(
                                         prompt = prompt,
@@ -847,16 +861,20 @@ fun GameWorldScreen(
             if (showExpandedMiniMap) {
                 ExpandedMiniMapDialog(
                     dockedFerryRoute = dockedFerryRoute,
+                    dockedForeignRoute = dockedForeignRoute,
                     playerX = playerX,
                     playerZ = playerZ,
                     playerFacing = playerFacing,
                     simNpcs = simNpcs,
                     onlinePlayers = onlinePlayers,
                     discoveredSpotIds = discoveredFerrySpots,
+                    discoveredForeignSpotIds = discoveredForeignSpots,
                     timeSec = worldTime,
                     onClose = viewModel::closeExpandedMiniMap,
                     onWalkToFerrySpot = viewModel::walkToFerrySpot,
                     onTravelToFerryRoute = viewModel::travelToDistrictFromMiniMap,
+                    onWalkToForeignSpot = viewModel::walkToForeignSpot,
+                    onTravelToForeignRoute = viewModel::travelToForeignFromMiniMap,
                     onWalkToModaVenue = viewModel::walkToModaVenueFromMiniMap
                 )
             }
@@ -869,6 +887,17 @@ fun GameWorldScreen(
                     onClose = viewModel::closeFerrySpotSheet,
                     onPrimaryAction = { viewModel.performFerrySpotAction(venueSpot, secondary = false) },
                     onSecondaryAction = { viewModel.performFerrySpotAction(venueSpot, secondary = true) }
+                )
+            }
+
+            activeForeignVenueSpot?.let { foreignSpot ->
+                ForeignVenueSheet(
+                    spot = foreignSpot,
+                    playerMoney = profile.money,
+                    discovered = foreignSpot.id in discoveredForeignSpots,
+                    onClose = viewModel::closeForeignSpotSheet,
+                    onPrimaryAction = { viewModel.performForeignSpotAction(foreignSpot, secondary = false) },
+                    onSecondaryAction = { viewModel.performForeignSpotAction(foreignSpot, secondary = true) }
                 )
             }
 

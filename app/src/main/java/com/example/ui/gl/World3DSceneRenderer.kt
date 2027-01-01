@@ -8,8 +8,11 @@ import com.example.data.model.DistrictVenue
 import com.example.data.model.FerryDistrictSpot
 import com.example.data.model.FerryRoute
 import com.example.data.model.FerrySeatArea
+import com.example.data.model.ForeignDistrictSpot
 import com.example.data.model.ferryDistrictResidentsAt
 import com.example.data.model.ferrySpotsForRoute
+import com.example.data.model.foreignDistrictResidentsAt
+import com.example.data.model.foreignSpotsForRoute
 import com.example.data.model.HOME_GRID_COLS
 import com.example.data.model.HOME_GRID_ROWS
 import com.example.data.model.HOME_LOT_CENTER_X
@@ -107,6 +110,7 @@ sealed interface RayPickResult {
     data class PickedForeignSpot(val spot: ForeignPlazaSpot) : RayPickResult
     data class PickedFerrySpot(val spot: ForeignPlazaSpot) : RayPickResult
     data class PickedFerryVenueSpot(val spot: FerryDistrictSpot) : RayPickResult
+    data class PickedForeignVenueSpot(val spot: ForeignDistrictSpot) : RayPickResult
     data object PickedPool : RayPickResult
     data class PickedGround(val x: Float, val z: Float) : RayPickResult
 }
@@ -391,6 +395,44 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             }
         }
 
+        // 4d. Animated strolling locals in docked international train destinations
+        snap.dockedForeignRoute?.let { foreignRoute ->
+            for (res in foreignDistrictResidentsAt(foreignRoute, snap.timeSec)) {
+                val resAppear = SimAppearanceParams(
+                    skinTone = res.skinTone,
+                    hairStyle = res.hairStyle,
+                    hairColor = res.hairColor,
+                    eyeColor = "#3B2D22",
+                    outfitStyle = res.outfitStyle,
+                    outfitColor = res.outfitColor,
+                    glassesOn = false,
+                    bodyHeight = 0.98f,
+                    bodyBuild = 1.0f,
+                    shoulderWidth = 1.0f,
+                    faceRoundness = 1.0f,
+                    genderFrame = "ANDROGYNOUS",
+                    facialHair = "NONE"
+                )
+                simRenderer.drawSim(
+                    vpMatrix = vpMatrix,
+                    x = res.x,
+                    y = 0.08f,
+                    z = res.z,
+                    facingRad = res.facing,
+                    appearance = resAppear,
+                    walkPhase = snap.timeSec * 6.4f + res.x,
+                    isMoving = res.isMoving,
+                    isRunning = false,
+                    isSeated = false,
+                    isSleeping = false,
+                    isTalking = false,
+                    timeSec = snap.timeSec,
+                    plumbobColorHex = null,
+                    mood = SimMood.HAPPY
+                )
+            }
+        }
+
         // 5. Active Player Sim with anatomical customization + floating Plumbob
         // (Hidden inside car/taxi cabin; shown standing on upper deck when riding the ferry!)
         val inCarCabin = snap.activeVehicleKind == VehicleKind.CAR || snap.activeVehicleKind == VehicleKind.TAXI
@@ -499,25 +541,20 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
         }
 
         if (snap.dockedForeignRoute != null) {
-            // Literary Café (-9.5, -74.5)
-            GlMath.rayIntersectBox(ray, -12.8f, 0f, -77.1f, -6.2f, 6.2f, -70.6f)?.let {
-                return RayPickResult.PickedForeignSpot(ForeignPlazaSpot.CAFE)
+            var bestT = Float.MAX_VALUE
+            var bestSpot: ForeignDistrictSpot? = null
+            for (spot in foreignSpotsForRoute(snap.dockedForeignRoute)) {
+                val hitT = GlMath.rayIntersectBox(
+                    ray,
+                    spot.x - spot.width * 0.52f, 0f, spot.z - spot.depth * 0.52f,
+                    spot.x + spot.width * 0.52f, (spot.height + 0.8f).coerceAtLeast(2.2f), spot.z + spot.depth * 0.52f
+                )
+                if (hitT != null && hitT < bestT) {
+                    bestT = hitT
+                    bestSpot = spot
+                }
             }
-            // Foreign Publishing House Pavilion (9.5, -74.5)
-            GlMath.rayIntersectBox(ray, 6.0f, 0f, -77.2f, 13.0f, 6.6f, -71.5f)?.let {
-                return RayPickResult.PickedForeignSpot(ForeignPlazaSpot.PUBLISHER)
-            }
-            // Iconic Country Landmark centerpiece (0, -80.5)
-            GlMath.rayIntersectBox(ray, -5.8f, 0f, -84.0f, 5.8f, 19.0f, -76.8f)?.let {
-                return RayPickResult.PickedForeignSpot(ForeignPlazaSpot.LANDMARK)
-            }
-            // Left & right secondary cultural landmarks (Bookstalls/Tram/Baths & Metro/Bastion/Arch/Tower)
-            GlMath.rayIntersectBox(ray, -17.5f, 0f, -81.0f, -11.5f, 6.0f, -76.0f)?.let {
-                return RayPickResult.PickedForeignSpot(ForeignPlazaSpot.LANDMARK)
-            }
-            GlMath.rayIntersectBox(ray, 12.2f, 0f, -81.0f, 17.5f, 8.5f, -75.5f)?.let {
-                return RayPickResult.PickedForeignSpot(ForeignPlazaSpot.LANDMARK)
-            }
+            if (bestSpot != null) return RayPickResult.PickedForeignVenueSpot(bestSpot)
         } else if (snap.dockedFerryRoute != null) {
             var bestT = Float.MAX_VALUE
             var bestSpot: FerryDistrictSpot? = null

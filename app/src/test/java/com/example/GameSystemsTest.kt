@@ -347,4 +347,60 @@ class GameSystemsTest {
         }
         assertTrue(r0.first().x != r5.first().x || r0.first().z != r5.first().z)
     }
+
+    @Test
+    fun `all four foreign countries support walkable central passage, solid walls, door prompts, and strolling locals`() {
+        for (route in com.example.data.model.InternationalTrainRoute.entries) {
+            val spots = com.example.data.model.foreignSpotsForRoute(route)
+            assertEquals("Expected 8 spots for ${route.name}", 8, spots.size)
+
+            val passage = spots.first { it.isWalkable }
+            val (passX, passZ) = com.example.data.model.clampAndResolveForeignWalk(
+                route = route,
+                oldX = passage.x, oldZ = -71.2f,
+                targetX = passage.x, targetZ = passage.z
+            )
+            assertEquals(passage.x, passX, 0.05f)
+            assertEquals(passage.z, passZ, 0.05f)
+
+            // Cannot clip into literary café (-9.5, -74.5, d=4.2)
+            val (_, cafeBlockedZ) = com.example.data.model.clampAndResolveForeignWalk(
+                route = route,
+                oldX = -9.5f, oldZ = -71.0f,
+                targetX = -9.5f, targetZ = -74.5f
+            )
+            assertTrue("Player must stop outside café wall in ${route.name}, got z=$cafeBlockedZ", cafeBlockedZ >= -72.2f)
+
+            // Cannot clip into bookstore (-14.8, -82.4, d=3.8)
+            val (_, bookBlockedZ) = com.example.data.model.clampAndResolveForeignWalk(
+                route = route,
+                oldX = -14.8f, oldZ = -79.2f,
+                targetX = -14.8f, targetZ = -82.4f
+            )
+            assertTrue("Player must stop outside bookstore wall in ${route.name}, got z=$bookBlockedZ", bookBlockedZ >= -80.3f)
+
+            // Door proximity detects bookstore accurately
+            val nearBook = com.example.data.model.findNearestForeignSpot(route, -14.8f, -79.2f)
+            assertEquals(com.example.data.model.FerrySpotCategory.BOOKSTORE, nearBook?.category)
+
+            // Strolling locals stay inside bounds and clear of every solid building at multiple times
+            val bounds = com.example.data.model.foreignDistrictBounds(route)
+            val solid = spots.filter { !it.isWalkable }
+            val r0 = com.example.data.model.foreignDistrictResidentsAt(route, 0f)
+            val r6 = com.example.data.model.foreignDistrictResidentsAt(route, 6f)
+            assertTrue(r0.size >= 4)
+            for (t in listOf(0f, 3f, 6f, 12f, 20f)) {
+                com.example.data.model.foreignDistrictResidentsAt(route, t).forEach { res ->
+                    assertTrue(res.x in bounds.minX..bounds.maxX)
+                    assertTrue(res.z in bounds.minZ..bounds.maxZ)
+                    solid.forEach { s ->
+                        val inside = res.x in (s.x - s.width * 0.5f)..(s.x + s.width * 0.5f) &&
+                            res.z in (s.z - s.depth * 0.5f)..(s.z + s.depth * 0.5f)
+                        assertFalse("Resident ${res.name} clipped into ${s.id} at t=$t", inside)
+                    }
+                }
+            }
+            assertTrue(r0.first().x != r6.first().x || r0.first().z != r6.first().z)
+        }
+    }
 }

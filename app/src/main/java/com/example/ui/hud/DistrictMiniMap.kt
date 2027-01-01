@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Train
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -76,11 +77,16 @@ import com.example.data.model.DistrictVenue
 import com.example.data.model.FerryDistrictSpot
 import com.example.data.model.FerryRoute
 import com.example.data.model.FerrySpotCategory
+import com.example.data.model.ForeignDistrictSpot
+import com.example.data.model.InternationalTrainRoute
 import com.example.data.model.PlayerPresence
 import com.example.data.model.SimNpcState
 import com.example.data.model.ferryDistrictBounds
 import com.example.data.model.ferryDistrictResidentsAt
 import com.example.data.model.ferrySpotsForRoute
+import com.example.data.model.foreignDistrictBounds
+import com.example.data.model.foreignDistrictResidentsAt
+import com.example.data.model.foreignSpotsForRoute
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.EditorialSerif
 import com.example.ui.theme.InkMuted
@@ -97,15 +103,30 @@ import com.example.ui.world.parseHexColor
 import kotlin.math.cos
 import kotlin.math.sin
 
+private sealed interface MiniMapTab {
+    data object Moda : MiniMapTab
+    data class Ferry(val route: FerryRoute) : MiniMapTab
+    data class Foreign(val route: InternationalTrainRoute) : MiniMapTab
+}
+
+private fun InternationalTrainRoute.shortChipLabel(): String = when (this) {
+    InternationalTrainRoute.SOFIA_BUCHAREST -> "Sofya"
+    InternationalTrainRoute.VIENNA_BUDAPEST -> "Viyana"
+    InternationalTrainRoute.PARIS_MILAN -> "Paris"
+    InternationalTrainRoute.TBILISI_BAKU -> "Tiflis"
+}
+
 @Composable
 fun CompactMiniMapOverlay(
     dockedFerryRoute: FerryRoute?,
+    dockedForeignRoute: InternationalTrainRoute?,
     playerX: Float,
     playerZ: Float,
     playerFacing: Float,
     simNpcs: List<SimNpcState>,
     onlinePlayers: List<PlayerPresence>,
     discoveredSpotIds: Set<String>,
+    discoveredForeignSpotIds: Set<String>,
     timeSec: Float,
     onOpenExpanded: () -> Unit,
     modifier: Modifier = Modifier
@@ -130,7 +151,7 @@ fun CompactMiniMapOverlay(
             ) {
                 Icon(Icons.Rounded.Map, contentDescription = "Mini Haritayı Aç", tint = BrassGold, modifier = Modifier.size(18.dp))
                 Text(
-                    text = dockedFerryRoute?.label ?: "Harita",
+                    text = dockedForeignRoute?.shortChipLabel() ?: dockedFerryRoute?.label ?: "Harita",
                     style = MaterialTheme.typography.labelSmall,
                     color = ParchmentLight,
                     fontWeight = FontWeight.Bold
@@ -140,13 +161,19 @@ fun CompactMiniMapOverlay(
         return
     }
 
-    val title = dockedFerryRoute?.label ?: "Moda & İstanbul"
-    val subtitle = if (dockedFerryRoute != null) {
-        val allSpots = ferrySpotsForRoute(dockedFerryRoute)
-        val found = allSpots.count { it.id in discoveredSpotIds }
-        "$found/${allSpots.size} mekan"
-    } else {
-        "Karaköy ↑ Vapur"
+    val title = dockedForeignRoute?.cityTitle ?: dockedFerryRoute?.label ?: "Moda & İstanbul"
+    val subtitle = when {
+        dockedForeignRoute != null -> {
+            val allSpots = foreignSpotsForRoute(dockedForeignRoute)
+            val found = allSpots.count { it.id in discoveredForeignSpotIds }
+            "$found/${allSpots.size} mekan"
+        }
+        dockedFerryRoute != null -> {
+            val allSpots = ferrySpotsForRoute(dockedFerryRoute)
+            val found = allSpots.count { it.id in discoveredSpotIds }
+            "$found/${allSpots.size} mekan"
+        }
+        else -> "Karaköy ↑ Vapur"
     }
 
     Surface(
@@ -203,27 +230,43 @@ fun CompactMiniMapOverlay(
                     .clickable(onClick = onOpenExpanded)
                     .testTag("compact_minimap_canvas")
             ) {
-                if (dockedFerryRoute != null) {
-                    FerryDistrictMapCanvas(
-                        route = dockedFerryRoute,
-                        playerX = playerX,
-                        playerZ = playerZ,
-                        playerFacing = playerFacing,
-                        showPlayer = true,
-                        discoveredSpotIds = discoveredSpotIds,
-                        timeSec = timeSec,
-                        showLabels = dockedFerryRoute == FerryRoute.KARAKOY,
-                        compact = true
-                    )
-                } else {
-                    ModaNeighborhoodMapCanvas(
-                        playerX = playerX,
-                        playerZ = playerZ,
-                        playerFacing = playerFacing,
-                        simNpcs = simNpcs,
-                        onlinePlayers = onlinePlayers,
-                        showLabels = false
-                    )
+                when {
+                    dockedForeignRoute != null -> {
+                        ForeignDistrictMapCanvas(
+                            route = dockedForeignRoute,
+                            playerX = playerX,
+                            playerZ = playerZ,
+                            playerFacing = playerFacing,
+                            showPlayer = true,
+                            discoveredSpotIds = discoveredForeignSpotIds,
+                            timeSec = timeSec,
+                            showLabels = false,
+                            compact = true
+                        )
+                    }
+                    dockedFerryRoute != null -> {
+                        FerryDistrictMapCanvas(
+                            route = dockedFerryRoute,
+                            playerX = playerX,
+                            playerZ = playerZ,
+                            playerFacing = playerFacing,
+                            showPlayer = true,
+                            discoveredSpotIds = discoveredSpotIds,
+                            timeSec = timeSec,
+                            showLabels = dockedFerryRoute == FerryRoute.KARAKOY,
+                            compact = true
+                        )
+                    }
+                    else -> {
+                        ModaNeighborhoodMapCanvas(
+                            playerX = playerX,
+                            playerZ = playerZ,
+                            playerFacing = playerFacing,
+                            simNpcs = simNpcs,
+                            onlinePlayers = onlinePlayers,
+                            showLabels = false
+                        )
+                    }
                 }
             }
 
@@ -275,22 +318,33 @@ fun CompactMiniMapOverlay(
 @Composable
 fun ExpandedMiniMapDialog(
     dockedFerryRoute: FerryRoute?,
+    dockedForeignRoute: InternationalTrainRoute?,
     playerX: Float,
     playerZ: Float,
     playerFacing: Float,
     simNpcs: List<SimNpcState>,
     onlinePlayers: List<PlayerPresence>,
     discoveredSpotIds: Set<String>,
+    discoveredForeignSpotIds: Set<String>,
     timeSec: Float,
     onClose: () -> Unit,
     onWalkToFerrySpot: (FerryDistrictSpot) -> Unit,
     onTravelToFerryRoute: (FerryRoute) -> Unit,
+    onWalkToForeignSpot: (ForeignDistrictSpot) -> Unit,
+    onTravelToForeignRoute: (InternationalTrainRoute) -> Unit,
     onWalkToModaVenue: (DistrictVenue) -> Unit
 ) {
     BackHandler { onClose() }
 
-    // null = Moda & Home neighborhood, non-null = specific FerryRoute district map
-    var selectedTab by remember(dockedFerryRoute) { mutableStateOf<FerryRoute?>(dockedFerryRoute ?: FerryRoute.KARAKOY) }
+    var selectedTab by remember(dockedFerryRoute, dockedForeignRoute) {
+        mutableStateOf<MiniMapTab>(
+            when {
+                dockedForeignRoute != null -> MiniMapTab.Foreign(dockedForeignRoute)
+                dockedFerryRoute != null -> MiniMapTab.Ferry(dockedFerryRoute)
+                else -> MiniMapTab.Ferry(FerryRoute.KARAKOY)
+            }
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -323,19 +377,33 @@ fun ExpandedMiniMapDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        val headerTitle = when (val tab = selectedTab) {
+                            MiniMapTab.Moda -> "Kadıköy–Moda & İstanbul"
+                            is MiniMapTab.Ferry -> tab.route.districtTitle
+                            is MiniMapTab.Foreign -> "${tab.route.cityTitle} · ${tab.route.countryLabel}"
+                        }
+                        val headerSub = when (val tab = selectedTab) {
+                            MiniMapTab.Moda -> "Ev, kafe, hastane, adliye & vapur iskelesi"
+                            is MiniMapTab.Ferry -> if (tab.route == dockedFerryRoute) "Buradasın · Mekana dokunup yürüyebilirsin"
+                            else "Vapur iskelesinden gidip tüm sokakları gezebilirsin"
+                            is MiniMapTab.Foreign -> if (tab.route == dockedForeignRoute) "Buradasın · Kemerden geçip tüm mekanları gezebilirsin"
+                            else "Uluslararası tren bileti alıp tüm caddeleri gezebilirsin"
+                        }
                         Text(
-                            text = selectedTab?.districtTitle ?: "Kadıköy–Moda & İstanbul",
+                            text = headerTitle,
                             fontFamily = EditorialSerif,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp,
-                            color = ParchmentLight
+                            fontSize = 19.sp,
+                            color = ParchmentLight,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (selectedTab == dockedFerryRoute) "Buradasın · Mekana dokunup yürüyebilirsin"
-                            else if (selectedTab != null) "Vapur iskelesinden gidip tüm sokakları gezebilirsin"
-                            else "Ev, kafe, hastane, adliye & vapur iskelesi",
+                            text = headerSub,
                             style = MaterialTheme.typography.labelSmall,
-                            color = BrassGold
+                            color = BrassGold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     IconButton(onClick = onClose, modifier = Modifier.testTag("close_expanded_minimap_button")) {
@@ -343,18 +411,19 @@ fun ExpandedMiniMapDialog(
                     }
                 }
 
-                // District switcher tabs: Moda + Karaköy + Beşiktaş + Üsküdar + Eminönü + Büyükada
+                // District switcher tabs: Moda + 5 ferry districts + Ülkeler (4 international train cities)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(ParchmentWarm)
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     FilterChip(
-                        selected = selectedTab == null,
-                        onClick = { selectedTab = null },
+                        selected = selectedTab == MiniMapTab.Moda,
+                        onClick = { selectedTab = MiniMapTab.Moda },
                         label = { Text("Moda (Ev)") },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = Terracotta,
@@ -368,9 +437,10 @@ fun ExpandedMiniMapDialog(
                     )
                     FerryRoute.entries.forEach { route ->
                         val isHere = route == dockedFerryRoute
+                        val tabVal = MiniMapTab.Ferry(route)
                         FilterChip(
-                            selected = selectedTab == route,
-                            onClick = { selectedTab = route },
+                            selected = selectedTab == tabVal,
+                            onClick = { selectedTab = tabVal },
                             label = {
                                 Text(if (isHere) "${route.label} •" else route.label)
                             },
@@ -385,6 +455,43 @@ fun ExpandedMiniMapDialog(
                                 .testTag("minimap_tab_${route.name.lowercase()}")
                         )
                     }
+                    Text(
+                        text = "· Ülkeler ·",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = InkMuted,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    InternationalTrainRoute.entries.forEach { route ->
+                        val isHere = route == dockedForeignRoute
+                        val tabVal = MiniMapTab.Foreign(route)
+                        val routeCol = parseHexColor(route.accentHex, Terracotta)
+                        FilterChip(
+                            selected = selectedTab == tabVal,
+                            onClick = { selectedTab = tabVal },
+                            label = {
+                                Text(if (isHere) "${route.shortChipLabel()} •" else route.shortChipLabel())
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.Train,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = routeCol,
+                                selectedLabelColor = SurfaceWhite,
+                                selectedLeadingIconColor = SurfaceWhite,
+                                containerColor = SurfaceWhite,
+                                labelColor = InkNavy,
+                                iconColor = routeCol
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("minimap_tab_country_${route.name.lowercase()}")
+                        )
+                    }
                 }
 
                 // Live Big Interactive Canvas Map
@@ -396,180 +503,311 @@ fun ExpandedMiniMapDialog(
                         .clip(RoundedCornerShape(16.dp))
                         .background(InkNavyDeep)
                 ) {
-                    val tab = selectedTab
-                    if (tab != null) {
-                        FerryDistrictMapCanvas(
-                            route = tab,
-                            playerX = playerX,
-                            playerZ = playerZ,
-                            playerFacing = playerFacing,
-                            showPlayer = dockedFerryRoute == tab,
-                            discoveredSpotIds = discoveredSpotIds,
-                            timeSec = timeSec,
-                            showLabels = true,
-                            compact = false
-                        )
-                    } else {
-                        ModaNeighborhoodMapCanvas(
-                            playerX = playerX,
-                            playerZ = playerZ,
-                            playerFacing = playerFacing,
-                            simNpcs = simNpcs,
-                            onlinePlayers = onlinePlayers,
-                            showLabels = true
-                        )
+                    when (val tab = selectedTab) {
+                        is MiniMapTab.Foreign -> {
+                            ForeignDistrictMapCanvas(
+                                route = tab.route,
+                                playerX = playerX,
+                                playerZ = playerZ,
+                                playerFacing = playerFacing,
+                                showPlayer = dockedForeignRoute == tab.route,
+                                discoveredSpotIds = discoveredForeignSpotIds,
+                                timeSec = timeSec,
+                                showLabels = true,
+                                compact = false
+                            )
+                        }
+                        is MiniMapTab.Ferry -> {
+                            FerryDistrictMapCanvas(
+                                route = tab.route,
+                                playerX = playerX,
+                                playerZ = playerZ,
+                                playerFacing = playerFacing,
+                                showPlayer = dockedFerryRoute == tab.route,
+                                discoveredSpotIds = discoveredSpotIds,
+                                timeSec = timeSec,
+                                showLabels = true,
+                                compact = false
+                            )
+                        }
+                        MiniMapTab.Moda -> {
+                            ModaNeighborhoodMapCanvas(
+                                playerX = playerX,
+                                playerZ = playerZ,
+                                playerFacing = playerFacing,
+                                simNpcs = simNpcs,
+                                onlinePlayers = onlinePlayers,
+                                showLabels = true
+                            )
+                        }
                     }
                 }
 
                 // Venue List + Quick Travel/Walk button
-                val currentTab = selectedTab
-                if (currentTab != null) {
-                    val spots = remember(currentTab) { ferrySpotsForRoute(currentTab) }
-                    val isHere = dockedFerryRoute == currentTab
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${currentTab.label} Mekanları (${spots.count { it.id in discoveredSpotIds }}/${spots.size} keşfedildi)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = InkNavy
-                        )
-                        if (!isHere) {
-                            Button(
-                                onClick = { onTravelToFerryRoute(currentTab) },
-                                colors = ButtonDefaults.buttonColors(containerColor = MarmaraTeal, contentColor = SurfaceWhite),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("minimap_board_ferry_${currentTab.name.lowercase()}")
-                            ) {
-                                Icon(Icons.Rounded.DirectionsBoat, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Vapura Bin (${currentTab.fare} ₺)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                when (val currentTab = selectedTab) {
+                    is MiniMapTab.Foreign -> {
+                        val route = currentTab.route
+                        val spots = remember(route) { foreignSpotsForRoute(route) }
+                        val isHere = dockedForeignRoute == route
+                        val routeCol = parseHexColor(route.accentHex, Terracotta)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${route.shortChipLabel()} (${spots.count { it.id in discoveredForeignSpotIds }}/${spots.size} keşfedildi)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = InkNavy
+                            )
+                            if (!isHere) {
+                                Button(
+                                    onClick = { onTravelToForeignRoute(route) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = routeCol, contentColor = SurfaceWhite),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("minimap_train_ticket_${route.name.lowercase()}")
+                                ) {
+                                    Icon(Icons.Rounded.Train, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Tren Bileti (${route.fare} ₺)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
-                    }
 
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(spots, key = { it.id }) { spot ->
-                            val discovered = spot.id in discoveredSpotIds
-                            val badgeCol = parseHexColor(spot.category.badgeHex, Terracotta)
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = SurfaceWhite,
-                                border = BorderStroke(1.dp, if (discovered) ModaSage.copy(alpha = 0.6f) else ParchmentBorder),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(spots, key = { it.id }) { spot ->
+                                val discovered = spot.id in discoveredForeignSpotIds
+                                val badgeCol = parseHexColor(spot.category.badgeHex, Terracotta)
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = SurfaceWhite,
+                                    border = BorderStroke(1.dp, if (discovered) ModaSage.copy(alpha = 0.6f) else ParchmentBorder),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
+                                    Row(
                                         modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(badgeCol.copy(alpha = 0.16f))
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Icon(
-                                            if (discovered) Icons.Rounded.CheckCircle else Icons.Rounded.Place,
-                                            contentDescription = null,
-                                            tint = if (discovered) ModaSage else badgeCol,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = spot.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = InkNavy,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${spot.category.label} · ${spot.subtitle}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = InkMuted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    OutlinedButton(
-                                        onClick = { onWalkToFerrySpot(spot) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, badgeCol),
-                                        modifier = Modifier
-                                            .height(48.dp)
-                                            .testTag("minimap_go_${spot.id}")
-                                    ) {
-                                        Icon(
-                                            if (isHere) Icons.Rounded.DirectionsWalk else Icons.Rounded.DirectionsBoat,
-                                            contentDescription = null,
-                                            tint = badgeCol,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = if (isHere) "Yürü" else "Git",
-                                            fontSize = 12.sp,
-                                            color = InkNavy,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(badgeCol.copy(alpha = 0.16f))
+                                        ) {
+                                            Icon(
+                                                if (discovered) Icons.Rounded.CheckCircle else Icons.Rounded.Place,
+                                                contentDescription = null,
+                                                tint = if (discovered) ModaSage else badgeCol,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = spot.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = InkNavy,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${spot.category.label} · ${spot.subtitle}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = InkMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onWalkToForeignSpot(spot) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, badgeCol),
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("minimap_go_${spot.id}")
+                                        ) {
+                                            Icon(
+                                                if (isHere) Icons.Rounded.DirectionsWalk else Icons.Rounded.Train,
+                                                contentDescription = null,
+                                                tint = badgeCol,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = if (isHere) "Yürü" else "Bilet",
+                                                fontSize = 12.sp,
+                                                color = InkNavy,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(DistrictVenue.entries, key = { it.name }) { venue ->
-                            val badgeCol = parseHexColor(venue.roofHex, Terracotta)
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = SurfaceWhite,
-                                border = BorderStroke(1.dp, ParchmentBorder),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
+                    is MiniMapTab.Ferry -> {
+                        val ferryRoute = currentTab.route
+                        val spots = remember(ferryRoute) { ferrySpotsForRoute(ferryRoute) }
+                        val isHere = dockedFerryRoute == ferryRoute
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${ferryRoute.label} Mekanları (${spots.count { it.id in discoveredSpotIds }}/${spots.size} keşfedildi)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = InkNavy
+                            )
+                            if (!isHere) {
+                                Button(
+                                    onClick = { onTravelToFerryRoute(ferryRoute) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = MarmaraTeal, contentColor = SurfaceWhite),
+                                    shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        .height(48.dp)
+                                        .testTag("minimap_board_ferry_${ferryRoute.name.lowercase()}")
                                 ) {
-                                    Box(
+                                    Icon(Icons.Rounded.DirectionsBoat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Vapura Bin (${ferryRoute.fare} ₺)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(spots, key = { it.id }) { spot ->
+                                val discovered = spot.id in discoveredSpotIds
+                                val badgeCol = parseHexColor(spot.category.badgeHex, Terracotta)
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = SurfaceWhite,
+                                    border = BorderStroke(1.dp, if (discovered) ModaSage.copy(alpha = 0.6f) else ParchmentBorder),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
                                         modifier = Modifier
-                                            .size(14.dp)
-                                            .clip(CircleShape)
-                                            .background(badgeCol)
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(venue.title, fontWeight = FontWeight.Bold, color = InkNavy, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(venue.districtLabel, color = InkMuted, fontSize = 11.sp, maxLines = 1)
-                                    }
-                                    OutlinedButton(
-                                        onClick = { onWalkToModaVenue(venue) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.height(48.dp)
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Text("Yürü", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = InkNavy)
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(badgeCol.copy(alpha = 0.16f))
+                                        ) {
+                                            Icon(
+                                                if (discovered) Icons.Rounded.CheckCircle else Icons.Rounded.Place,
+                                                contentDescription = null,
+                                                tint = if (discovered) ModaSage else badgeCol,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = spot.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = InkNavy,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${spot.category.label} · ${spot.subtitle}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = InkMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onWalkToFerrySpot(spot) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, badgeCol),
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("minimap_go_${spot.id}")
+                                        ) {
+                                            Icon(
+                                                if (isHere) Icons.Rounded.DirectionsWalk else Icons.Rounded.DirectionsBoat,
+                                                contentDescription = null,
+                                                tint = badgeCol,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = if (isHere) "Yürü" else "Git",
+                                                fontSize = 12.sp,
+                                                color = InkNavy,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    MiniMapTab.Moda -> {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(DistrictVenue.entries, key = { it.name }) { venue ->
+                                val badgeCol = parseHexColor(venue.roofHex, Terracotta)
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = SurfaceWhite,
+                                    border = BorderStroke(1.dp, ParchmentBorder),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(14.dp)
+                                                .clip(CircleShape)
+                                                .background(badgeCol)
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(venue.title, fontWeight = FontWeight.Bold, color = InkNavy, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(venue.districtLabel, color = InkMuted, fontSize = 11.sp, maxLines = 1)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onWalkToModaVenue(venue) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Text("Yürü", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = InkNavy)
+                                        }
                                     }
                                 }
                             }
@@ -577,6 +815,140 @@ fun ExpandedMiniMapDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ForeignDistrictMapCanvas(
+    route: InternationalTrainRoute,
+    playerX: Float,
+    playerZ: Float,
+    playerFacing: Float,
+    showPlayer: Boolean,
+    discoveredSpotIds: Set<String>,
+    timeSec: Float,
+    showLabels: Boolean,
+    compact: Boolean
+) {
+    val textMeasurer = rememberTextMeasurer()
+    val bounds = remember(route) { foreignDistrictBounds(route) }
+    val spots = remember(route) { foreignSpotsForRoute(route) }
+    val residents = foreignDistrictResidentsAt(route, timeSec)
+    val groundTone = when (route) {
+        InternationalTrainRoute.SOFIA_BUCHAREST -> Color(0xFFDCC896)
+        InternationalTrainRoute.PARIS_MILAN -> Color(0xFFBDC0C6)
+        InternationalTrainRoute.TBILISI_BAKU -> Color(0xFFD2C1A8)
+        InternationalTrainRoute.VIENNA_BUDAPEST -> Color(0xFFDDD8CC)
+    }
+
+    val minX = bounds.minX - 1.5f
+    val maxX = bounds.maxX + 1.5f
+    val minZ = bounds.minZ - 3.6f
+    val maxZ = -64.5f
+
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+
+        fun toScreen(wx: Float, wz: Float): Offset = Offset(
+            ((wx - minX) / (maxX - minX)) * w,
+            ((wz - minZ) / (maxZ - minZ)) * h
+        )
+
+        fun toSize(ww: Float, wd: Float): Size = Size(
+            (ww / (maxX - minX)) * w,
+            (wd / (maxZ - minZ)) * h
+        )
+
+        // Background stone / river strip behind back monuments
+        drawRect(color = if (route != InternationalTrainRoute.SOFIA_BUCHAREST) Color(0xFF1F6C82) else Color(0xFF6B8F60))
+
+        // Main city square ground
+        drawRoundRect(
+            color = groundTone,
+            topLeft = toScreen(bounds.minX - 0.5f, bounds.minZ - 0.2f),
+            size = toSize(bounds.maxX - bounds.minX + 1.0f, (-67.4f) - (bounds.minZ - 0.2f)),
+            cornerRadius = CornerRadius(8f, 8f)
+        )
+
+        // Railway tracks at bottom (z = -66.2)
+        drawRect(
+            color = Color(0xFF4A433E),
+            topLeft = toScreen(minX, -67.3f),
+            size = toSize(maxX - minX, 2.8f)
+        )
+        drawRect(
+            color = Color(0xFFC99A4E),
+            topLeft = toScreen(-5.5f, -66.8f),
+            size = toSize(11.0f, 1.4f)
+        )
+
+        // Walkable cobblestone avenues (station promenade, upper boulevard, central arch avenue)
+        drawRect(
+            color = Color(0xFFF3ECE0).copy(alpha = 0.72f),
+            topLeft = toScreen(-23.5f, -72.4f),
+            size = toSize(47.0f, 3.0f)
+        )
+        drawRect(
+            color = Color(0xFFF3ECE0).copy(alpha = 0.72f),
+            topLeft = toScreen(-22.5f, -80.1f),
+            size = toSize(45.0f, 3.4f)
+        )
+        drawRect(
+            color = Color(0xFFF3ECE0).copy(alpha = 0.72f),
+            topLeft = toScreen(-2.8f, -80.2f),
+            size = toSize(5.6f, 10.8f)
+        )
+
+        // Draw every venue footprint
+        for (spot in spots) {
+            val tl = toScreen(spot.x - spot.width * 0.5f, spot.z - spot.depth * 0.5f)
+            val sz = toSize(spot.width, spot.depth)
+            val fill = parseHexColor(spot.category.badgeHex, Terracotta)
+            val discovered = spot.id in discoveredSpotIds
+
+            drawRoundRect(
+                color = if (spot.isWalkable) Color(0xFFD5B87A).copy(alpha = 0.85f) else fill,
+                topLeft = tl,
+                size = sz,
+                cornerRadius = CornerRadius(4f, 4f)
+            )
+            drawRoundRect(
+                color = if (discovered) Color(0xFF56C24A) else Color.White.copy(alpha = 0.85f),
+                topLeft = tl,
+                size = sz,
+                cornerRadius = CornerRadius(4f, 4f),
+                style = Stroke(width = if (discovered) 2.2f else 1.2f)
+            )
+
+            // Door marker
+            drawCircle(
+                color = Color(0xFFFBF6EC),
+                radius = if (compact) 2.2f else 4f,
+                center = toScreen(spot.doorX, spot.doorZ)
+            )
+
+            if (showLabels) {
+                drawTinyLabel(
+                    textMeasurer = textMeasurer,
+                    label = spot.shortLabel,
+                    center = Offset(tl.x + sz.width * 0.5f, tl.y - if (compact) 7f else 12f),
+                    fontSize = if (compact) 6.5f else 9f,
+                    bgAlpha = 0.8f
+                )
+            }
+        }
+
+        // Strolling locals
+        for (res in residents) {
+            val rp = toScreen(res.x, res.z)
+            drawCircle(color = Color(0xFF3B7E34), radius = if (compact) 2.2f else 4.0f, center = rp)
+            drawCircle(color = Color.White, radius = if (compact) 2.2f else 4.0f, center = rp, style = Stroke(1f))
+        }
+
+        if (showPlayer) {
+            drawPlayerArrow(toScreen(playerX, playerZ), playerFacing, if (compact) 5.8f else 9f)
         }
     }
 }
