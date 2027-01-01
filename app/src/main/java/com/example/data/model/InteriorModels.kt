@@ -10,7 +10,10 @@ enum class InteriorKind(val label: String) {
     GALLERY_MUSIC("Galeri & Müzik Dükkânı"),
     CIVIC_SERVICE("Şehir Mekânı"),
     CITY_COUNCIL("Moda Meclis Konağı"),
-    PLAYER_HOME("Yazar Evi")
+    PLAYER_HOME("Yazar Evi"),
+    APARTMENT_LOBBY("Moda Apartmanı"),
+    LIBRARY("Kütüphane"),
+    RESTAURANT("Restoran")
 }
 
 enum class InteriorStationKind(val defaultAction: String) {
@@ -26,6 +29,10 @@ enum class InteriorStationKind(val defaultAction: String) {
     COUNCIL_PODIUM("Meclis Kürsüsünü Aç"),
     CAMPAIGN_DESK("Kampanya & Vaat Masası"),
     PRESS_CORNER("Basın & Referandum Köşesi"),
+    MAILBOX_LOBBY("Posta Kutularını Kontrol Et"),
+    ELEVATOR("Üst Kat & Komşu Ziyareti"),
+    CHEF_PASS("Şef Mutfağı & Sipariş"),
+    READING_DESK("Okuma Masasında Çalış"),
     EXIT_DOOR("Kapıdan Dışarı Çık")
 }
 
@@ -79,6 +86,9 @@ fun canEnterModaVenueInterior(venue: DistrictVenue): Boolean = when (venue) {
     DistrictVenue.BAKKAL,
     DistrictVenue.CAFE,
     DistrictVenue.BOOKSTORE,
+    DistrictVenue.APARTMENT,
+    DistrictVenue.LIBRARY,
+    DistrictVenue.RESTAURANT,
     DistrictVenue.MARKET,
     DistrictVenue.HOSPITAL,
     DistrictVenue.PHARMACY,
@@ -187,6 +197,44 @@ private fun stationsForInteriorKind(
             InteriorCollider(1.55f, -1.45f, 2.95f, -0.15f),
             InteriorCollider(1.55f, 0.85f, 2.85f, 2.05f)
         )
+
+        InteriorKind.APARTMENT_LOBBY -> listOf(
+            InteriorStation("${idPrefix}_mail", InteriorStationKind.MAILBOX_LOBBY, "Apartman Posta Kutuları", "Posta & Faturalar", -3.05f, -1.35f, 1.9f),
+            InteriorStation("${idPrefix}_elevator", InteriorStationKind.ELEVATOR, "Asansör & Üst Kat", "Komşuya Uğra", -0.35f, -2.65f, 2.0f),
+            InteriorStation("${idPrefix}_lobby_sofa", InteriorStationKind.HOME_SOFA, "Lobi Bekleme Koltuğu", "Otur & Dinlen", 2.55f, 0.15f, 1.9f),
+            exitStation
+        ) to listOf(
+            InteriorCollider(-4.45f, -4.1f, -3.55f, -0.35f), // mailbox wall bank
+            InteriorCollider(-1.55f, -4.2f, 0.95f, -3.25f), // elevator shaft door frame
+            InteriorCollider(1.75f, -0.45f, 3.65f, 0.75f),  // lobby waiting sofa
+            InteriorCollider(2.65f, -4.1f, 4.45f, -2.15f)   // marble stair landing
+        )
+
+        InteriorKind.LIBRARY -> listOf(
+            InteriorStation("${idPrefix}_desk", InteriorStationKind.COUNTER, "Ödünç & Danışma Masası", "Üyelik & Araştırma", -2.2f, -1.25f, 2.0f),
+            InteriorStation("${idPrefix}_read1", InteriorStationKind.READING_DESK, "Pencere Okuma Masası", "Sessiz Çalış (+30 İlham)", 2.35f, 0.65f, 1.95f),
+            InteriorStation("${idPrefix}_read2", InteriorStationKind.READING_DESK, "Arşiv Okuma Masası", "Kitap İncele", 2.35f, -1.45f, 1.95f),
+            InteriorStation("${idPrefix}_shelves", InteriorStationKind.BOOK_RACK, "Tarih & Edebiyat Rafları", "Kaynak Ara", 0.35f, -2.45f, 1.95f),
+            exitStation
+        ) to listOf(
+            InteriorCollider(-3.55f, -2.55f, -0.85f, -1.45f),
+            InteriorCollider(-2.25f, -4.2f, 3.15f, -3.25f),
+            InteriorCollider(1.65f, 0.05f, 3.05f, 1.25f),
+            InteriorCollider(1.65f, -2.05f, 3.05f, -0.85f)
+        )
+
+        InteriorKind.RESTAURANT -> listOf(
+            InteriorStation("${idPrefix}_chef", InteriorStationKind.CHEF_PASS, "Şef Mutfağı & Bar", "Sipariş & Akşam Yemeği", -1.95f, -1.25f, 2.05f),
+            InteriorStation("${idPrefix}_table1", InteriorStationKind.SEATING_TABLE, "Mum Işığında Masa", "Yemek Ye (+Açlık & Sosyal)", 2.35f, 0.95f, 1.85f),
+            InteriorStation("${idPrefix}_table2", InteriorStationKind.SEATING_TABLE, "Sahil Köşe Masası", "Şarap & Sohbet", 2.35f, -1.25f, 1.85f),
+            InteriorStation("${idPrefix}_table3", InteriorStationKind.SEATING_TABLE, "Orta Bistro Masası", "Tatlı & Kahve", -0.85f, 1.15f, 1.75f),
+            exitStation
+        ) to listOf(
+            InteriorCollider(-3.65f, -2.55f, -0.45f, -1.45f),
+            InteriorCollider(1.75f, 0.35f, 2.95f, 1.55f),
+            InteriorCollider(1.75f, -1.85f, 2.95f, -0.65f),
+            InteriorCollider(-1.45f, 0.55f, -0.25f, 1.75f)
+        )
     }
 }
 
@@ -200,18 +248,29 @@ fun buildInteriorForModaVenue(
         venue == DistrictVenue.BAKKAL || venue == DistrictVenue.MARKET -> InteriorKind.BAKKAL
         venue == DistrictVenue.CAFE -> InteriorKind.CAFE_BAKERY
         venue == DistrictVenue.BOOKSTORE || venue.isPublisher -> InteriorKind.BOOKSTORE_PUBLISHER
+        venue == DistrictVenue.APARTMENT -> InteriorKind.APARTMENT_LOBBY
+        venue == DistrictVenue.LIBRARY -> InteriorKind.LIBRARY
+        venue == DistrictVenue.RESTAURANT -> InteriorKind.RESTAURANT
         venue == DistrictVenue.CITY_COUNCIL -> InteriorKind.CITY_COUNCIL
         else -> InteriorKind.CIVIC_SERVICE
     }
     val keeper = if (venue == DistrictVenue.BAKKAL) modaShopkeeper() else null
     val (stations, colliders) = stationsForInteriorKind("moda_${venue.name.lowercase()}", kind, keeper)
+    val floorHex = when (kind) {
+        InteriorKind.BAKKAL -> "#E5D3B3"
+        InteriorKind.APARTMENT_LOBBY -> "#DDD9D2"
+        InteriorKind.LIBRARY -> "#B78F64"
+        InteriorKind.RESTAURANT -> "#9E7048"
+        InteriorKind.CAFE_BAKERY -> "#CDA882"
+        else -> "#D5BA92"
+    }
     return ActiveBuildingInterior(
         id = "interior_${venue.name.lowercase()}",
         title = venue.title,
         subtitle = venue.subtitle,
         kind = kind,
         districtLabel = venue.districtLabel,
-        floorHex = if (kind == InteriorKind.BAKKAL) "#E5D3B3" else "#D5BA92",
+        floorHex = floorHex,
         wallHex = venue.wallHex,
         accentHex = venue.roofHex,
         shopkeeper = keeper,

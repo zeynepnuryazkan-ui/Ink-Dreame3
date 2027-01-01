@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Chair
 import androidx.compose.material.icons.rounded.ChildCare
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Forum
@@ -66,6 +67,7 @@ import androidx.compose.material.icons.rounded.Shower
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Train
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Umbrella
 import androidx.compose.material.icons.rounded.Wash
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.ZoomIn
@@ -109,6 +111,8 @@ import com.example.data.model.computeSimMood
 import com.example.data.model.computeWritingMoodBonus
 import com.example.data.model.CAFE_MENU_ITEMS
 import com.example.data.model.HomeRecipe
+import com.example.data.model.WeatherKind
+import com.example.data.model.homeRoomLabelAtWorld
 import com.example.data.model.isInsideHouse
 import com.example.ui.panels.CafeMenuSheet
 import com.example.ui.panels.HomeKitchenSheet
@@ -258,6 +262,8 @@ fun GameWorldScreen(
     val politicsState by viewModel.politicsState.collectAsStateWithLifecycle()
     val politicsInitialTab by viewModel.politicsInitialTab.collectAsStateWithLifecycle()
     val gameSeason by viewModel.gameSeason.collectAsStateWithLifecycle()
+    val weatherKind by viewModel.weatherKind.collectAsStateWithLifecycle()
+    val openDoorIds by viewModel.openDoorIds.collectAsStateWithLifecycle()
     val activeCafeMenu by viewModel.activeCafeMenu.collectAsStateWithLifecycle()
     val visualNovelState by viewModel.visualNovelState.collectAsStateWithLifecycle()
     val savedCharacters by viewModel.savedCharacters.collectAsStateWithLifecycle()
@@ -320,8 +326,17 @@ fun GameWorldScreen(
         dockedFerryRoute = dockedFerryRoute,
         activeInterior = activeInterior,
         playerCarryingBag = playerCarryingBag,
-        playerBagColorHex = playerBagColorHex
+        playerBagColorHex = playerBagColorHex,
+        openDoorIds = openDoorIds,
+        weatherKind = weatherKind,
+        isPlayerTalking = activeNpcChat != null,
+        talkingNpcId = activeNpcChat?.npcId
     )
+    val currentHomeRoomLabel = remember(playerX, playerZ, dockedFerryRoute, dockedForeignRoute, activeInterior) {
+        if (dockedFerryRoute == null && dockedForeignRoute == null && activeInterior == null) {
+            homeRoomLabelAtWorld(playerX, playerZ)
+        } else null
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // True OpenGL ES 2.0 3D World Engine with 360° camera orbit, pinch zoom, and 3D raycasting
@@ -709,6 +724,64 @@ fun GameWorldScreen(
                     }
 
                     Surface(
+                        onClick = viewModel::cycleTimeMood,
+                        shape = RoundedCornerShape(50),
+                        color = InkNavyDeep.copy(alpha = 0.78f),
+                        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("time_mood_button")
+                    ) {
+                        Row(modifier = Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.WbSunny, contentDescription = "Gündüz/Gece döngüsü", tint = BrassGold, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(timeMood.label, style = MaterialTheme.typography.labelSmall, color = ParchmentLight)
+                        }
+                    }
+
+                    Surface(
+                        onClick = viewModel::cycleWeather,
+                        shape = RoundedCornerShape(50),
+                        color = when (weatherKind) {
+                            WeatherKind.RAIN -> Color(0xFF28485C).copy(alpha = 0.90f)
+                            WeatherKind.CLOUDY -> Color(0xFF475461).copy(alpha = 0.88f)
+                            WeatherKind.CLEAR -> InkNavyDeep.copy(alpha = 0.78f)
+                        },
+                        border = BorderStroke(1.dp, ParchmentBorder.copy(alpha = 0.40f)),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("weather_toggle_button")
+                    ) {
+                        Row(modifier = Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val weatherIcon = when (weatherKind) {
+                                WeatherKind.CLEAR -> Icons.Rounded.WbSunny
+                                WeatherKind.CLOUDY -> Icons.Rounded.Cloud
+                                WeatherKind.RAIN -> Icons.Rounded.Umbrella
+                            }
+                            Icon(weatherIcon, contentDescription = "Hava durumu", tint = Color(0xFF9ED8F5), modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(weatherKind.label, style = MaterialTheme.typography.labelSmall, color = ParchmentLight)
+                        }
+                    }
+
+                    if (currentHomeRoomLabel != null && !isBuildMode) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color(0xFF245C73).copy(alpha = 0.92f),
+                            border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.75f)),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("current_room_badge")
+                        ) {
+                            Row(modifier = Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Home, contentDescription = "Bulunduğun oda", tint = BrassGold, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(currentHomeRoomLabel, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = ParchmentLight)
+                            }
+                        }
+                    }
+
+                    Surface(
                         shape = RoundedCornerShape(50),
                         color = InkNavyDeep.copy(alpha = 0.78f),
                         border = BorderStroke(1.dp, ParchmentBorder.copy(alpha = 0.3f))
@@ -805,6 +878,7 @@ fun GameWorldScreen(
                     onApplyFloor = viewModel::applyHomeFloor,
                     onApplyWall = viewModel::applyHomeWall,
                     onUpgradeHomeTier = viewModel::upgradeHomeTier,
+                    onApplyModernStarterHome = viewModel::upgradeToModernStarterHome,
                     onExitBuildMode = viewModel::exitBuildMode,
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )

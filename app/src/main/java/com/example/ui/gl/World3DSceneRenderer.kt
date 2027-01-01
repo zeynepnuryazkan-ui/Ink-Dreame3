@@ -57,9 +57,12 @@ import com.example.data.model.TrainCarArea
 import com.example.data.model.TrainPhase
 import com.example.data.model.VehicleKind
 import com.example.data.model.VehicleState
+import com.example.data.model.WallKind
 import com.example.data.model.WallOrientation
 import com.example.data.model.WallVisibilityMode
+import com.example.data.model.WeatherKind
 import com.example.data.model.homeGridToWorld
+import com.example.data.model.isInsideHouse
 import com.example.data.model.toAppearanceParams
 import com.example.data.model.wallEdgeWorldCenter
 import com.example.data.model.worldToHomeGrid
@@ -111,7 +114,11 @@ data class WorldRenderSnapshot(
     val dockedFerryRoute: FerryRoute? = null,
     val activeInterior: ActiveBuildingInterior? = null,
     val playerCarryingBag: Boolean = false,
-    val playerBagColorHex: String = "#D4882A"
+    val playerBagColorHex: String = "#D4882A",
+    val openDoorIds: Set<String> = emptySet(),
+    val weatherKind: WeatherKind = WeatherKind.CLEAR,
+    val isPlayerTalking: Boolean = false,
+    val talkingNpcId: String? = null
 )
 
 enum class ForeignPlazaSpot {
@@ -122,6 +129,7 @@ sealed interface RayPickResult {
     data class PickedSim(val sim: SimNpcState) : RayPickResult
     data class PickedCat(val cat: StreetCatState) : RayPickResult
     data class PickedFurniture(val item: PlacedFurniture) : RayPickResult
+    data class PickedDoor(val wall: HomeWallSegment) : RayPickResult
     data class PickedWallEdge(val gx: Int, val gz: Int, val orientation: WallOrientation, val existing: HomeWallSegment?) : RayPickResult
     data class PickedHomeTile(val gx: Int, val gz: Int) : RayPickResult
     data class PickedVenue(val venue: DistrictVenue) : RayPickResult
@@ -155,6 +163,8 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
     private val camPos = FloatArray(3)
     private var viewW = 1
     private var viewH = 1
+    private val doorOpenAngles = mutableMapOf<String, Float>()
+    private var lastFrameTimeSec = 0f
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
@@ -186,7 +196,23 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 snap.trainRoute
             else -> null
         }
-        val (skyR, skyG, skyB, sunDir, sunCol, skyAmb, gndAmb) = lightingForTime(snap.timeMood, snap.specialDay, activeForeignEnv)
+        val (skyR, skyG, skyB, sunDir, sunCol, skyAmb, gndAmb) = lightingForTime(
+            mood = snap.timeMood,
+            specialDay = snap.specialDay,
+            foreignRoute = activeForeignEnv,
+            weatherKind = snap.weatherKind
+        )
+
+        val frameDt = if (lastFrameTimeSec == 0f) 0.016f else (snap.timeSec - lastFrameTimeSec).coerceIn(0.001f, 0.1f)
+        lastFrameTimeSec = snap.timeSec
+        val activeDoorIds = snap.walls.asSequence().filter { it.kind == WallKind.DOOR }.map { it.id }.toSet()
+        for (id in activeDoorIds) {
+            val target = if (id in snap.openDoorIds) 1f else 0f
+            val cur = doorOpenAngles[id] ?: 0f
+            val step = (frameDt * 5.2f).coerceAtMost(1f)
+            doorOpenAngles[id] = cur + (target - cur) * step
+        }
+        doorOpenAngles.keys.retainAll(activeDoorIds)
 
         GLES20.glClearColor(skyR, skyG, skyB, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
@@ -275,20 +301,32 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                     (snap.trainPhase == TrainPhase.ARRIVING_FOREIGN || snap.trainPhase == TrainPhase.DOCKED_FOREIGN))
         )
 
-        // 2. Player's 10x8 Sims 4 lot, floor tiles, walls, doors, windows
+        // 2. Player's 10x8 Sims 4 lot, floor tiles, walls, hinged doors, windows & exterior roof
         val floorStyle = HomeFloorStyle.entries.firstOrNull { it.name == snap.profile.homeFloorStyle } ?: HomeFloorStyle.OAK_PARQUET
         val wallStyle = HomeWallStyle.entries.firstOrNull { it.name == snap.profile.homeWallStyle } ?: HomeWallStyle.WARM_PLASTER
+        val playerInsideHome = !snap.isBuildMode && snap.dockedFerryRoute == null && snap.dockedForeignRoute == null &&
+            isInsideHouse(snap.playerX, snap.playerZ, margin = 0.02f)
+        val effectiveWallVisibility = if (playerInsideHome && snap.wallVisibility == WallVisibilityMode.FULL) {
+            WallVisibilityMode.CUTAWAY
+        } else {
+            snap.wallVisibility
+        }
+        val showExteriorRoof = !snap.isBuildMode && snap.wallVisibility == WallVisibilityMode.FULL &&
+            !playerInsideHome && dist > 11.5f
         envRenderer.drawHomeLotAndArchitecture(
             vpMatrix = vpMatrix,
             floorStyle = floorStyle,
             wallStyle = wallStyle,
             walls = snap.walls,
-            wallVisibility = snap.wallVisibility,
+            wallVisibility = effectiveWallVisibility,
             isBuildMode = snap.isBuildMode,
             camX = camX,
             camZ = camZ,
             homeTier = snap.profile.homeTier,
-            timeSec = snap.timeSec
+            timeSec = snap.timeSec,
+            timeMood = snap.timeMood,
+            doorOpenAngles = doorOpenAngles,
+            showExteriorRoof = showExteriorRoof
         )
 
         // 3. Detailed 3D Furniture
@@ -356,7 +394,7 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 isRunning = npc.routine == RoutineActivity.PLAY,
                 isSeated = seated,
                 isSleeping = sleeping,
-                isTalking = false,
+                isTalking = snap.talkingNpcId == npc.npcId,
                 timeSec = snap.timeSec,
                 plumbobColorHex = null,
                 mood = npcMood,
@@ -585,7 +623,7 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 isRunning = snap.isRunning,
                 isSeated = snap.isSeated,
                 isSleeping = snap.isSleeping,
-                isTalking = false,
+                isTalking = snap.isPlayerTalking,
                 timeSec = snap.timeSec,
                 plumbobColorHex = snap.simMood.plumbobHex,
                 mood = snap.simMood,
@@ -594,6 +632,39 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 shoppingBagHex = snap.playerBagColorHex
             )
         }
+
+        // 6. Lightweight 3D rain streaks around the active camera focus when WeatherKind.RAIN
+        if (snap.weatherKind == WeatherKind.RAIN) {
+            drawRainEffect(targetX, targetZ, snap.timeSec)
+        }
+    }
+
+    private fun drawRainEffect(centerX: Float, centerZ: Float, timeSec: Float) {
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glDepthMask(false)
+        val rainColor = floatArrayOf(0.76f, 0.86f, 0.96f, 0.36f)
+        for (i in 0 until 44) {
+            val seedA = (i * 37.3f) % 19.0f - 9.5f
+            val seedB = (i * 53.7f) % 19.0f - 9.5f
+            val speed = 11.5f + (i % 5) * 1.4f
+            val fall = (timeSec * speed + i * 1.7f) % 11.0f
+            val rx = centerX + seedA + sin(timeSec * 0.6f + i) * 0.25f
+            val rz = centerZ + seedB
+            val ry = 10.5f - fall
+            val m = shader.buildModelMatrix(
+                tx = rx,
+                ty = ry,
+                tz = rz,
+                rotZDeg = 8f,
+                sx = 0.022f,
+                sy = 0.62f,
+                sz = 0.022f
+            )
+            shader.drawMesh(meshes.cube, vpMatrix, m, rainColor, specular = 0.1f, emission = 0.18f)
+        }
+        GLES20.glDepthMask(true)
+        GLES20.glDisable(GLES20.GL_BLEND)
     }
 
     private fun drawInteriorScene(snap: WorldRenderSnapshot, interior: ActiveBuildingInterior) {
@@ -723,6 +794,89 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 timeSec = snap.timeSec,
                 plumbobColorHex = if (nearSpeaker) "#245C73" else null,
                 mood = SimMood.INSPIRED
+            )
+        } else if (interior.kind == InteriorKind.APARTMENT_LOBBY) {
+            val nearConcierge = hypot(snap.playerX + 0.35f, snap.playerZ + 1.85f) < 2.8f
+            simRenderer.drawSim(
+                vpMatrix = vpMatrix,
+                x = -1.65f,
+                y = 0.04f,
+                z = -1.25f,
+                facingRad = 0.35f,
+                appearance = SimAppearanceParams(
+                    skinTone = "#D9AC8B",
+                    hairStyle = "SHORT",
+                    hairColor = "#4A4644",
+                    outfitStyle = "CARDIGAN",
+                    outfitColor = "#2E5468",
+                    glassesOn = true,
+                    genderFrame = "MASCULINE",
+                    facialHair = "MUSTACHE"
+                ),
+                walkPhase = snap.timeSec * 1.2f,
+                isMoving = false,
+                isRunning = false,
+                isSeated = false,
+                isSleeping = false,
+                isTalking = nearConcierge,
+                timeSec = snap.timeSec,
+                plumbobColorHex = if (nearConcierge) "#D4882A" else null,
+                mood = SimMood.HAPPY
+            )
+        } else if (interior.kind == InteriorKind.LIBRARY) {
+            val nearLibrarian = hypot(snap.playerX + 2.15f, snap.playerZ + 1.25f) < 2.8f
+            simRenderer.drawSim(
+                vpMatrix = vpMatrix,
+                x = -2.15f,
+                y = 0.04f,
+                z = -2.75f,
+                facingRad = 0f,
+                appearance = SimAppearanceParams(
+                    skinTone = "#EAC4A6",
+                    hairStyle = "BUN",
+                    hairColor = "#3B2820",
+                    outfitStyle = "CARDIGAN",
+                    outfitColor = "#2E5468",
+                    glassesOn = true,
+                    genderFrame = "FEMININE"
+                ),
+                walkPhase = snap.timeSec * 1.1f,
+                isMoving = false,
+                isRunning = false,
+                isSeated = false,
+                isSleeping = false,
+                isTalking = nearLibrarian,
+                timeSec = snap.timeSec,
+                plumbobColorHex = if (nearLibrarian) "#2F6E7E" else null,
+                mood = SimMood.FOCUSED
+            )
+        } else if (interior.kind == InteriorKind.RESTAURANT) {
+            val nearChef = hypot(snap.playerX + 1.95f, snap.playerZ + 1.25f) < 2.8f
+            simRenderer.drawSim(
+                vpMatrix = vpMatrix,
+                x = -2.05f,
+                y = 0.04f,
+                z = -2.75f,
+                facingRad = 0f,
+                appearance = SimAppearanceParams(
+                    skinTone = "#D5A07E",
+                    hairStyle = "SHORT",
+                    hairColor = "#261E19",
+                    outfitStyle = "SHIRT",
+                    outfitColor = "#F8F6F2",
+                    genderFrame = "MASCULINE",
+                    facialHair = "BEARD"
+                ),
+                walkPhase = snap.timeSec * 1.8f,
+                isMoving = false,
+                isRunning = false,
+                isSeated = false,
+                isSleeping = false,
+                isTalking = nearChef,
+                timeSec = snap.timeSec,
+                plumbobColorHex = if (nearChef) "#C99A4E" else null,
+                mood = SimMood.INSPIRED,
+                apronColorHex = "#8D342E"
             )
         } else {
             val patronOffset = sin(snap.timeSec * 0.55f) * 0.45f
@@ -996,8 +1150,16 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             }
             if (bestSpot != null) return RayPickResult.PickedFerryVenueSpot(bestSpot)
         } else {
-            val furnHit = pickFurniture(ray, snap.furniture)
-            if (furnHit != null) return RayPickResult.PickedFurniture(furnHit)
+            val doorHit = pickLiveDoor(ray, snap.walls)
+            val furnHit = pickFurnitureWithDist(ray, snap.furniture)
+            when {
+                doorHit != null && furnHit != null -> {
+                    return if (doorHit.first <= furnHit.first) RayPickResult.PickedDoor(doorHit.second)
+                    else RayPickResult.PickedFurniture(furnHit.second)
+                }
+                doorHit != null -> return RayPickResult.PickedDoor(doorHit.second)
+                furnHit != null -> return RayPickResult.PickedFurniture(furnHit.second)
+            }
 
             if (snap.profile.homeTier >= 4) {
                 val poolT = GlMath.rayIntersectBox(
@@ -1020,6 +1182,25 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
 
         val ground = GlMath.rayIntersectGround(ray, 0.05f) ?: return null
         return RayPickResult.PickedGround(ground.first, ground.second)
+    }
+
+    private fun pickLiveDoor(ray: Ray3D, walls: List<HomeWallSegment>): Pair<Float, HomeWallSegment>? {
+        var bestT = Float.MAX_VALUE
+        var bestDoor: HomeWallSegment? = null
+        val halfSpan = HOME_TILE_SIZE * 0.48f
+        val halfThick = 0.28f
+        for (w in walls) {
+            if (w.kind != WallKind.DOOR) continue
+            val (wx, wz) = wallEdgeWorldCenter(w.gridX, w.gridZ, w.orientation)
+            val hx = if (w.orientation == WallOrientation.NORTH) halfSpan else halfThick
+            val hz = if (w.orientation == WallOrientation.NORTH) halfThick else halfSpan
+            val t = GlMath.rayIntersectBox(ray, wx - hx, 0f, wz - hz, wx + hx, 2.35f, wz + hz)
+            if (t != null && t < bestT) {
+                bestT = t
+                bestDoor = w
+            }
+        }
+        return bestDoor?.let { bestT to it }
     }
 
     private fun pickStandingWallSegment(
@@ -1130,7 +1311,8 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
     private fun lightingForTime(
         mood: TimeMood,
         specialDay: SpecialDayTheme = SpecialDayTheme.NONE,
-        foreignRoute: InternationalTrainRoute? = null
+        foreignRoute: InternationalTrainRoute? = null,
+        weatherKind: WeatherKind = WeatherKind.CLEAR
     ): LightEnv {
         val base = when (mood) {
             TimeMood.MORNING -> LightEnv(
@@ -1155,22 +1337,38 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 floatArrayOf(0.16f, 0.16f, 0.22f)
             )
         }
+        val weatherAdjusted = when (weatherKind) {
+            WeatherKind.CLEAR -> base
+            WeatherKind.CLOUDY -> base.copy(
+                r = base.r * 0.82f + 0.12f,
+                g = base.g * 0.82f + 0.13f,
+                b = base.b * 0.84f + 0.14f,
+                sunCol = floatArrayOf(base.sunCol[0] * 0.76f, base.sunCol[1] * 0.78f, base.sunCol[2] * 0.82f)
+            )
+            WeatherKind.RAIN -> base.copy(
+                r = (base.r * 0.58f + 0.08f).coerceIn(0.06f, 0.55f),
+                g = (base.g * 0.62f + 0.10f).coerceIn(0.08f, 0.60f),
+                b = (base.b * 0.70f + 0.14f).coerceIn(0.14f, 0.68f),
+                sunCol = floatArrayOf(base.sunCol[0] * 0.58f, base.sunCol[1] * 0.64f, base.sunCol[2] * 0.74f),
+                skyAmb = floatArrayOf(base.skyAmb[0] * 0.78f, base.skyAmb[1] * 0.82f, base.skyAmb[2] * 0.90f)
+            )
+        }
         if (foreignRoute != null && mood != TimeMood.NIGHT) {
             return when (foreignRoute) {
-                InternationalTrainRoute.PARIS_MILAN -> base.copy(r = (base.r + 0.08f).coerceAtMost(1f), g = (base.g - 0.02f).coerceAtLeast(0f), b = (base.b + 0.06f).coerceAtMost(1f))
-                InternationalTrainRoute.VIENNA_BUDAPEST -> base.copy(r = (base.r + 0.06f).coerceAtMost(1f), g = (base.g + 0.03f).coerceAtMost(1f))
-                InternationalTrainRoute.SOFIA_BUCHAREST -> base.copy(g = (base.g + 0.05f).coerceAtMost(1f), b = (base.b + 0.04f).coerceAtMost(1f))
-                InternationalTrainRoute.TBILISI_BAKU -> base.copy(r = (base.r + 0.04f).coerceAtMost(1f), b = (base.b + 0.05f).coerceAtMost(1f))
+                InternationalTrainRoute.PARIS_MILAN -> weatherAdjusted.copy(r = (weatherAdjusted.r + 0.08f).coerceAtMost(1f), g = (weatherAdjusted.g - 0.02f).coerceAtLeast(0f), b = (weatherAdjusted.b + 0.06f).coerceAtMost(1f))
+                InternationalTrainRoute.VIENNA_BUDAPEST -> weatherAdjusted.copy(r = (weatherAdjusted.r + 0.06f).coerceAtMost(1f), g = (weatherAdjusted.g + 0.03f).coerceAtMost(1f))
+                InternationalTrainRoute.SOFIA_BUCHAREST -> weatherAdjusted.copy(g = (weatherAdjusted.g + 0.05f).coerceAtMost(1f), b = (weatherAdjusted.b + 0.04f).coerceAtMost(1f))
+                InternationalTrainRoute.TBILISI_BAKU -> weatherAdjusted.copy(r = (weatherAdjusted.r + 0.04f).coerceAtMost(1f), b = (weatherAdjusted.b + 0.05f).coerceAtMost(1f))
             }
         }
         return when {
             specialDay.isRomanticDay && mood != TimeMood.NIGHT ->
-                base.copy(r = (base.r + 0.08f).coerceAtMost(1f), g = (base.g - 0.02f).coerceAtLeast(0f), b = (base.b + 0.03f).coerceAtMost(1f))
+                weatherAdjusted.copy(r = (weatherAdjusted.r + 0.08f).coerceAtMost(1f), g = (weatherAdjusted.g - 0.02f).coerceAtLeast(0f), b = (weatherAdjusted.b + 0.03f).coerceAtMost(1f))
             specialDay.isReligiousEid && mood == TimeMood.GOLDEN ->
-                base.copy(r = (base.r + 0.05f).coerceAtMost(1f), g = (base.g + 0.04f).coerceAtMost(1f))
+                weatherAdjusted.copy(r = (weatherAdjusted.r + 0.05f).coerceAtMost(1f), g = (weatherAdjusted.g + 0.04f).coerceAtMost(1f))
             specialDay.isNationalHoliday && mood == TimeMood.NIGHT ->
-                base.copy(r = (base.r + 0.05f).coerceAtMost(1f), g = (base.g + 0.02f).coerceAtMost(1f), b = (base.b + 0.04f).coerceAtMost(1f))
-            else -> base
+                weatherAdjusted.copy(r = (weatherAdjusted.r + 0.05f).coerceAtMost(1f), g = (weatherAdjusted.g + 0.02f).coerceAtMost(1f), b = (weatherAdjusted.b + 0.04f).coerceAtMost(1f))
+            else -> weatherAdjusted
         }
     }
 }

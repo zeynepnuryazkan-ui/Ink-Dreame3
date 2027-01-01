@@ -967,6 +967,241 @@ class GameSystemsTest {
             assertTrue(item.title.isNotBlank())
         }
     }
+
+    @Test
+    fun `starter house has all 6 rooms balcony hinged doors and unobstructed furniture`() {
+        val walls = com.example.data.model.buildStarterHouseWalls("u_house")
+        val furniture = com.example.data.model.buildStarterHouseFurniture("u_house")
+        val doors = walls.filter { it.kind == com.example.data.model.WallKind.DOOR }
+        val windows = walls.filter { it.kind == com.example.data.model.WallKind.WINDOW }
+
+        assertEquals("Expected 6 hinged doors (front, balcony, bedroom, bathroom, salon, kitchen)", 6, doors.size)
+        assertTrue("Expected multiple windows for natural light", windows.size >= 8)
+
+        // Check room zone labels
+        assertEquals(com.example.data.model.HomeRoomZone.BEDROOM, com.example.data.model.homeRoomZoneAt(2, 2))
+        assertEquals(com.example.data.model.HomeRoomZone.BATHROOM, com.example.data.model.homeRoomZoneAt(7, 2))
+        assertEquals(com.example.data.model.HomeRoomZone.LIVING, com.example.data.model.homeRoomZoneAt(2, 5))
+        assertEquals(com.example.data.model.HomeRoomZone.HALLWAY, com.example.data.model.homeRoomZoneAt(4, 5))
+        assertEquals(com.example.data.model.HomeRoomZone.KITCHEN, com.example.data.model.homeRoomZoneAt(7, 5))
+        assertEquals(com.example.data.model.HomeRoomZone.BALCONY, com.example.data.model.homeRoomZoneAt(2, 7))
+        assertEquals(com.example.data.model.HomeRoomZone.PORCH, com.example.data.model.homeRoomZoneAt(4, 7))
+
+        // Every doorway's adjacent walking tiles must stay free of solid furniture
+        val solidTiles = furniture.filter { it.kind != FurnitureKind.RUG }.map { it.gridX to it.gridZ }.toSet()
+        for (door in doors) {
+            val (t1, t2) = if (door.orientation == com.example.data.model.WallOrientation.NORTH) {
+                (door.gridX to door.gridZ - 1) to (door.gridX to door.gridZ)
+            } else {
+                (door.gridX - 1 to door.gridZ) to (door.gridX to door.gridZ)
+            }
+            assertFalse("Furniture blocks door ${door.id} tile $t1", t1 in solidTiles)
+            assertFalse("Furniture blocks door ${door.id} tile $t2", t2 in solidTiles)
+        }
+    }
+
+    @Test
+    fun `closed door blocks walking and open door allows smooth passage`() {
+        val walls = com.example.data.model.buildStarterHouseWalls("u_door")
+        val frontDoor = walls.first {
+            it.kind == com.example.data.model.WallKind.DOOR &&
+                it.orientation == com.example.data.model.WallOrientation.NORTH &&
+                it.gridX == 4 && it.gridZ == 7
+        }
+        val (porchX, porchZ) = homeGridToWorld(4, 7)
+        val (hallX, hallZ) = homeGridToWorld(4, 6)
+
+        // With blockClosedDoors = true and door closed, player stays on the porch side
+        val (_, blockedZ) = com.example.data.model.resolveWallCollision(
+            oldX = porchX,
+            oldZ = porchZ,
+            targetX = hallX,
+            targetZ = hallZ,
+            walls = walls,
+            radius = 0.28f,
+            openDoorIds = emptySet(),
+            blockClosedDoors = true
+        )
+        assertTrue("Closed front door must block entry (got z=$blockedZ, hallZ=$hallZ)", blockedZ > hallZ + 0.45f)
+
+        // With door ID inside openDoorIds, player walks cleanly into the hallway
+        val (_, passedZ) = com.example.data.model.resolveWallCollision(
+            oldX = porchX,
+            oldZ = porchZ,
+            targetX = hallX,
+            targetZ = hallZ,
+            walls = walls,
+            radius = 0.28f,
+            openDoorIds = setOf(frontDoor.id),
+            blockClosedDoors = true
+        )
+        assertEquals("Open front door must allow full passage", hallZ, passedZ, 0.05f)
+
+        // Interior bedroom door (4,4,N) behaves identically
+        val bedroomDoor = walls.first {
+            it.kind == com.example.data.model.WallKind.DOOR &&
+                it.orientation == com.example.data.model.WallOrientation.NORTH &&
+                it.gridX == 4 && it.gridZ == 4
+        }
+        val (hallTopX, hallTopZ) = homeGridToWorld(4, 4)
+        val (bedEntryX, bedEntryZ) = homeGridToWorld(4, 3)
+        val (_, bedBlockedZ) = com.example.data.model.resolveWallCollision(
+            oldX = hallTopX, oldZ = hallTopZ, targetX = bedEntryX, targetZ = bedEntryZ,
+            walls = walls, radius = 0.28f, openDoorIds = emptySet(), blockClosedDoors = true
+        )
+        assertTrue("Closed bedroom door must block entry", bedBlockedZ > bedEntryZ + 0.45f)
+
+        val (_, bedOpenZ) = com.example.data.model.resolveWallCollision(
+            oldX = hallTopX, oldZ = hallTopZ, targetX = bedEntryX, targetZ = bedEntryZ,
+            walls = walls, radius = 0.28f, openDoorIds = setOf(bedroomDoor.id), blockClosedDoors = true
+        )
+        assertEquals(bedEntryZ, bedOpenZ, 0.05f)
+    }
+
+    @Test
+    fun `all 6 house rooms are reachable from porch when doors open via BFS`() {
+        val walls = com.example.data.model.buildStarterHouseWalls("u_bfs")
+        val furniture = com.example.data.model.buildStarterHouseFurniture("u_bfs")
+        val openDoorIds = walls.filter { it.kind == com.example.data.model.WallKind.DOOR }.map { it.id }.toSet()
+        val solidFurnitureTiles = furniture.filter { it.kind != FurnitureKind.RUG }.map { it.gridX to it.gridZ }.toSet()
+
+        fun canStep(from: Pair<Int, Int>, to: Pair<Int, Int>): Boolean {
+            if (to.first !in 0 until com.example.data.model.HOME_GRID_COLS ||
+                to.second !in 0 until com.example.data.model.HOME_GRID_ROWS
+            ) return false
+            if (to in solidFurnitureTiles) return false
+            val (fx, fz) = homeGridToWorld(from.first, from.second)
+            val (tx, tz) = homeGridToWorld(to.first, to.second)
+            val (rx, rz) = com.example.data.model.resolveWallCollision(
+                oldX = fx, oldZ = fz, targetX = tx, targetZ = tz,
+                walls = walls, radius = 0.24f, openDoorIds = openDoorIds, blockClosedDoors = true
+            )
+            return abs(rx - tx) < 0.08f && abs(rz - tz) < 0.08f
+        }
+
+        val queue = ArrayDeque<Pair<Int, Int>>()
+        val visited = mutableSetOf<Pair<Int, Int>>()
+        val start = 4 to 7 // Giriş Verandası
+        queue.add(start)
+        visited.add(start)
+
+        val dirs = listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
+        while (queue.isNotEmpty()) {
+            val cur = queue.removeFirst()
+            for ((dx, dz) in dirs) {
+                val next = (cur.first + dx) to (cur.second + dz)
+                if (next !in visited && canStep(cur, next)) {
+                    visited.add(next)
+                    queue.add(next)
+                }
+            }
+        }
+
+        val reachedZones = visited.map { com.example.data.model.homeRoomZoneAt(it.first, it.second) }.toSet()
+        assertTrue("Koridor must be reachable", com.example.data.model.HomeRoomZone.HALLWAY in reachedZones)
+        assertTrue("Salon must be reachable", com.example.data.model.HomeRoomZone.LIVING in reachedZones)
+        assertTrue("Mutfak must be reachable", com.example.data.model.HomeRoomZone.KITCHEN in reachedZones)
+        assertTrue("Yatak Odası must be reachable", com.example.data.model.HomeRoomZone.BEDROOM in reachedZones)
+        assertTrue("Banyo must be reachable", com.example.data.model.HomeRoomZone.BATHROOM in reachedZones)
+        assertTrue("Balkon must be reachable", com.example.data.model.HomeRoomZone.BALCONY in reachedZones)
+    }
+
+    @Test
+    fun `resetToModernStarterHome persists full starter house walls and furniture in Room`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, InkDreamsDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = LocalInkDreamsRepository(db.dao())
+            val uid = "u_modern_home"
+            repo.createProfile(PlayerProfile(id = uid, userId = uid, fullName = "Test Yazar", penName = "Test"))
+
+            val result = repo.resetToModernStarterHome(uid)
+            assertTrue(result.isSuccess)
+
+            val savedWalls = repo.observeHomeWalls(uid).first()
+            val savedFurniture = repo.observeHomeFurniture(uid).first()
+            assertEquals(6, savedWalls.count { it.kind == com.example.data.model.WallKind.DOOR })
+            assertTrue(savedFurniture.any { it.kind == FurnitureKind.BED })
+            assertTrue(savedFurniture.any { it.kind == FurnitureKind.SOFA })
+            assertTrue(savedFurniture.any { it.kind == FurnitureKind.STOVE })
+            assertTrue(savedFurniture.any { it.kind == FurnitureKind.SHOWER })
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `apartment library and restaurant venues sit clear of all other buildings and roads`() {
+        val newVenues = listOf(
+            DistrictVenue.APARTMENT,
+            DistrictVenue.LIBRARY,
+            DistrictVenue.RESTAURANT
+        )
+        val allVenues = DistrictVenue.entries
+
+        for (v in newVenues) {
+            val vMinX = v.x - v.width * 0.5f
+            val vMaxX = v.x + v.width * 0.5f
+            val vMinZ = v.z - v.depth * 0.5f
+            val vMaxZ = v.z + v.depth * 0.5f
+
+            for (other in allVenues) {
+                if (other == v) continue
+                val oMinX = other.x - other.width * 0.5f
+                val oMaxX = other.x + other.width * 0.5f
+                val oMinZ = other.z - other.depth * 0.5f
+                val oMaxZ = other.z + other.depth * 0.5f
+
+                val overlapsX = vMinX < oMaxX && vMaxX > oMinX
+                val overlapsZ = vMinZ < oMaxZ && vMaxZ > oMinZ
+                assertFalse("${v.name} overlaps ${other.name}", overlapsX && overlapsZ)
+            }
+
+            // Must stay clear of east-west roads (Sahil z=8.3..12.9, Cagaloglu z=-12.9..-8.7, Pera z=-26.5..-22.5)
+            assertFalse("${v.name} overlaps Sahil road", vMinZ < 12.9f && vMaxZ > 8.3f)
+            assertFalse("${v.name} overlaps Cagaloglu road", vMinZ < -8.7f && vMaxZ > -12.9f)
+            assertFalse("${v.name} overlaps Pera road", vMinZ < -22.5f && vMaxZ > -26.5f)
+        }
+    }
+
+    @Test
+    fun `all five requested city buildings have enterable walkable interiors with clear spawn and stations`() {
+        val targets = listOf(
+            DistrictVenue.APARTMENT to com.example.data.model.InteriorKind.APARTMENT_LOBBY,
+            DistrictVenue.LIBRARY to com.example.data.model.InteriorKind.LIBRARY,
+            DistrictVenue.RESTAURANT to com.example.data.model.InteriorKind.RESTAURANT,
+            DistrictVenue.CAFE to com.example.data.model.InteriorKind.CAFE_BAKERY,
+            DistrictVenue.BOOKSTORE to com.example.data.model.InteriorKind.BOOKSTORE_PUBLISHER
+        )
+        for ((venue, expectedKind) in targets) {
+            assertTrue("${venue.name} must be enterable", com.example.data.model.canEnterModaVenueInterior(venue))
+            val interior = com.example.data.model.buildInteriorForModaVenue(venue, venue.x, venue.z + venue.depth * 0.5f + 1.5f, 0f)
+            assertEquals("InteriorKind mismatch for ${venue.name}", expectedKind, interior.kind)
+            assertTrue("${venue.name} missing EXIT_DOOR", interior.stations.any { it.kind == com.example.data.model.InteriorStationKind.EXIT_DOOR })
+            assertTrue("${venue.name} needs >= 2 interactive stations", interior.stations.size >= 3)
+
+            // Spawn position must be unobstructed inside the room
+            val (sx, sz) = com.example.data.model.clampAndResolveInteriorWalk(
+                interior,
+                com.example.data.model.INTERIOR_SPAWN_X,
+                com.example.data.model.INTERIOR_SPAWN_Z,
+                com.example.data.model.INTERIOR_SPAWN_X,
+                com.example.data.model.INTERIOR_SPAWN_Z
+            )
+            assertEquals("${venue.name} spawn X blocked", com.example.data.model.INTERIOR_SPAWN_X, sx, 0.01f)
+            assertEquals("${venue.name} spawn Z blocked", com.example.data.model.INTERIOR_SPAWN_Z, sz, 0.01f)
+
+            // Every station center must be clear of colliders so player can stand and trigger it
+            for (st in interior.stations) {
+                val (rx, rz) = com.example.data.model.clampAndResolveInteriorWalk(interior, st.x, st.z, st.x, st.z, radius = 0.1f)
+                assertEquals("${venue.name} station ${st.id} X blocked", st.x, rx, 0.02f)
+                assertEquals("${venue.name} station ${st.id} Z blocked", st.z, rz, 0.02f)
+            }
+        }
+    }
 }
+
 
 

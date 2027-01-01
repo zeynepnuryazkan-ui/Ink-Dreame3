@@ -23,6 +23,8 @@ import com.example.data.model.SocialEvent
 import com.example.data.model.WallKind
 import com.example.data.model.WallOrientation
 import com.example.data.model.appearanceFromJson
+import com.example.data.model.buildStarterHouseFurniture
+import com.example.data.model.buildStarterHouseWalls
 import com.example.data.model.toAppearanceParams
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -732,60 +734,22 @@ class LocalInkDreamsRepository(
     suspend fun ensureStarterHomeSeeded(userId: String) {
         val now = System.currentTimeMillis()
         if (dao.countHomeWalls(userId) == 0) {
-            val walls = mutableListOf<HomeWallSegment>()
-            fun addWall(gx: Int, gz: Int, o: WallOrientation, kind: WallKind = WallKind.SOLID) {
-                val id = "w_${userId}_${o.name}_${gx}_${gz}"
-                walls += HomeWallSegment(id, userId, gx, gz, o, kind)
-            }
-            // House perimeter: gx in 1..8 (8 tiles wide), gz in 1..6 (6 tiles deep)
-            for (gx in 1..8) {
-                val northKind = if (gx == 2 || gx == 6) WallKind.WINDOW else WallKind.SOLID
-                addWall(gx, 1, WallOrientation.NORTH, northKind)
-                val southKind = when (gx) {
-                    4 -> WallKind.DOOR
-                    2, 6 -> WallKind.WINDOW
-                    else -> WallKind.SOLID
-                }
-                addWall(gx, 7, WallOrientation.NORTH, southKind)
-            }
-            for (gz in 1..6) {
-                val westKind = if (gz == 3 || gz == 5) WallKind.WINDOW else WallKind.SOLID
-                addWall(1, gz, WallOrientation.WEST, westKind)
-                val eastKind = if (gz == 3 || gz == 5) WallKind.WINDOW else WallKind.SOLID
-                addWall(9, gz, WallOrientation.WEST, eastKind)
-            }
-            // Interior partitions: Bedroom (gx 1..4, gz 1..3), Bathroom (gx 5..8, gz 1..3)
-            for (gz in 1..3) {
-                addWall(5, gz, WallOrientation.WEST, WallKind.SOLID)
-            }
-            for (gx in 1..8) {
-                val kind = if (gx == 3 || gx == 6) WallKind.DOOR else WallKind.SOLID
-                addWall(gx, 4, WallOrientation.NORTH, kind)
-            }
-            walls.forEach { dao.upsertHomeWall(it.toEntity(now)) }
+            buildStarterHouseWalls(userId).forEach { dao.upsertHomeWall(it.toEntity(now)) }
         }
-
         if (dao.countHomeFurniture(userId) == 0) {
-            val starters = listOf(
-                // Bedroom (gx 1..4, gz 1..3)
-                PlacedFurniture("home_bed_$userId", userId, FurnitureKind.BED, gridX = 2, gridZ = 1, rotationQuarter = 0),
-                PlacedFurniture("home_lamp_$userId", userId, FurnitureKind.LAMP, gridX = 1, gridZ = 1, rotationQuarter = 0),
-                PlacedFurniture("home_book_$userId", userId, FurnitureKind.BOOKCASE, gridX = 4, gridZ = 1, rotationQuarter = 0),
-                // Bathroom (gx 5..8, gz 1..3)
-                PlacedFurniture("home_shower_$userId", userId, FurnitureKind.SHOWER, gridX = 8, gridZ = 1, rotationQuarter = 0),
-                PlacedFurniture("home_toilet_$userId", userId, FurnitureKind.TOILET, gridX = 6, gridZ = 1, rotationQuarter = 0),
-                // Kitchen (gx 6..8, gz 4..6)
-                PlacedFurniture("home_fridge_$userId", userId, FurnitureKind.FRIDGE, gridX = 8, gridZ = 4, rotationQuarter = 0),
-                PlacedFurniture("home_stove_$userId", userId, FurnitureKind.STOVE, gridX = 7, gridZ = 4, rotationQuarter = 0),
-                PlacedFurniture("home_dining_$userId", userId, FurnitureKind.DINING_TABLE, gridX = 7, gridZ = 6, rotationQuarter = 0),
-                // Living & Study (gx 1..5, gz 4..6)
-                PlacedFurniture("home_sofa_$userId", userId, FurnitureKind.SOFA, gridX = 2, gridZ = 5, rotationQuarter = 0),
-                PlacedFurniture("home_tv_$userId", userId, FurnitureKind.TV_UNIT, gridX = 2, gridZ = 6, rotationQuarter = 2),
-                PlacedFurniture("home_desk_$userId", userId, FurnitureKind.DESK, gridX = 4, gridZ = 4, rotationQuarter = 0),
-                PlacedFurniture("home_plant_$userId", userId, FurnitureKind.PLANT, gridX = 1, gridZ = 6, rotationQuarter = 0)
-            )
-            starters.forEach { dao.upsertHomeFurniture(it.toEntity(now)) }
+            buildStarterHouseFurniture(userId).forEach { dao.upsertHomeFurniture(it.toEntity(now)) }
         }
+    }
+
+    suspend fun resetToModernStarterHome(userId: String): Result<Unit> = try {
+        val now = System.currentTimeMillis()
+        dao.deleteAllHomeWalls(userId)
+        dao.deleteAllHomeFurniture(userId)
+        buildStarterHouseWalls(userId).forEach { dao.upsertHomeWall(it.toEntity(now)) }
+        buildStarterHouseFurniture(userId).forEach { dao.upsertHomeFurniture(it.toEntity(now)) }
+        Result.success(Unit)
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     suspend fun ensureSimRelationshipsSeeded(userId: String) {

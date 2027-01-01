@@ -145,6 +145,14 @@ enum class TimeMood(val label: String, val displayHour: Int) {
     fun next(): TimeMood = entries[(ordinal + 1) % entries.size]
 }
 
+enum class WeatherKind(val label: String) {
+    CLEAR("Güneşli"),
+    CLOUDY("Bulutlu"),
+    RAIN("Yağmurlu");
+
+    fun next(): WeatherKind = entries[(ordinal + 1) % entries.size]
+}
+
 // --- Sims 4 Grid House Architecture (Walls, Doors, Windows, Rooms, Floors) ---
 
 const val HOME_GRID_COLS = 10
@@ -302,6 +310,127 @@ fun isInsideHouse(x: Float, z: Float, margin: Float = 0.05f): Boolean {
            z <= (HOUSE_INTERIOR_MAX_Z - margin)
 }
 
+enum class HomeRoomZone(
+    val label: String,
+    val floorPrimaryHex: String,
+    val floorAltHex: String,
+    val floorSpec: Float
+) {
+    LIVING("Salon", "#C69D70", "#B78C5F", 0.24f),
+    HALLWAY("Koridor", "#DED5C5", "#CEC4B1", 0.28f),
+    KITCHEN("Mutfak", "#ECE6DB", "#D9D0C2", 0.38f),
+    BEDROOM("Yatak Odası", "#BC9165", "#AE8357", 0.22f),
+    BATHROOM("Banyo", "#EBF1F3", "#D2DFE4", 0.54f),
+    BALCONY("Balkon", "#CBB39B", "#B79E86", 0.16f),
+    PORCH("Giriş Verandası", "#CDC4B6", "#B9AFA1", 0.14f),
+    YARD("Bahçe", "#69905C", "#577A4C", 0.03f)
+}
+
+fun homeRoomZoneAt(gx: Int, gz: Int): HomeRoomZone = when {
+    gx in 1..4 && gz in 1..3 -> HomeRoomZone.BEDROOM
+    gx in 5..8 && gz in 1..3 -> HomeRoomZone.BATHROOM
+    gx in 1..3 && gz in 4..6 -> HomeRoomZone.LIVING
+    gx in 4..5 && gz in 4..6 -> HomeRoomZone.HALLWAY
+    gx in 6..8 && gz in 4..6 -> HomeRoomZone.KITCHEN
+    gx in 1..3 && gz == 7 -> HomeRoomZone.BALCONY
+    gx in 4..5 && gz == 7 -> HomeRoomZone.PORCH
+    else -> HomeRoomZone.YARD
+}
+
+fun homeRoomLabelAtWorld(x: Float, z: Float): String? {
+    val grid = worldToHomeGrid(x, z) ?: return null
+    val zone = homeRoomZoneAt(grid.first, grid.second)
+    return if (zone == HomeRoomZone.YARD) null else zone.label
+}
+
+/**
+ * Full 6-zone walkable starter house:
+ * - Yatak Odası (gx 1..4, gz 1..3)
+ * - Banyo (gx 5..8, gz 1..3)
+ * - Salon (gx 1..3, gz 4..6)
+ * - Koridor (gx 4..5, gz 4..6)
+ * - Mutfak (gx 6..8, gz 4..6)
+ * - Balkon (gx 1..3, gz 7) + Giriş Verandası (gx 4..5, gz 7)
+ * Every room connects through hinged interactive doors with clear walking lanes.
+ */
+fun buildStarterHouseWalls(userId: String): List<HomeWallSegment> {
+    val walls = mutableListOf<HomeWallSegment>()
+    fun addWall(gx: Int, gz: Int, o: WallOrientation, kind: WallKind = WallKind.SOLID) {
+        val id = "w_${userId}_${o.name}_${gx}_${gz}"
+        walls += HomeWallSegment(id, userId, gx, gz, o, kind)
+    }
+    // Outer north wall (gz=1) & south wall (gz=7)
+    for (gx in 1..8) {
+        val northKind = if (gx == 2 || gx == 7) WallKind.WINDOW else WallKind.SOLID
+        addWall(gx, 1, WallOrientation.NORTH, northKind)
+        val southKind = when (gx) {
+            2 -> WallKind.DOOR     // Salon -> Balkon door
+            4 -> WallKind.DOOR     // Giriş Verandası -> Koridor main front door
+            1, 3, 6, 8 -> WallKind.WINDOW
+            else -> WallKind.SOLID
+        }
+        addWall(gx, 7, WallOrientation.NORTH, southKind)
+    }
+    // Outer west wall (gx=1) & east wall (gx=9)
+    for (gz in 1..6) {
+        val westKind = if (gz == 2 || gz == 5) WallKind.WINDOW else WallKind.SOLID
+        addWall(1, gz, WallOrientation.WEST, westKind)
+        val eastKind = if (gz == 2 || gz == 5) WallKind.WINDOW else WallKind.SOLID
+        addWall(9, gz, WallOrientation.WEST, eastKind)
+    }
+    // Upper divider: Yatak Odası (1..4) | Banyo (5..8)
+    for (gz in 1..3) {
+        addWall(5, gz, WallOrientation.WEST, WallKind.SOLID)
+    }
+    // Horizontal divider between Upper (Bedroom/Bathroom) & Lower (Salon/Koridor/Mutfak)
+    for (gx in 1..8) {
+        val kind = when (gx) {
+            4 -> WallKind.DOOR // Koridor -> Yatak Odası
+            5 -> WallKind.DOOR // Koridor -> Banyo
+            else -> WallKind.SOLID
+        }
+        addWall(gx, 4, WallOrientation.NORTH, kind)
+    }
+    // Lower dividers framing Koridor (gx 4..5, gz 4..6)
+    for (gz in 4..6) {
+        val salonWallKind = if (gz == 4) WallKind.DOOR else WallKind.SOLID // Koridor -> Salon
+        addWall(4, gz, WallOrientation.WEST, salonWallKind)
+        val kitchenWallKind = if (gz == 4) WallKind.DOOR else WallKind.SOLID // Koridor -> Mutfak
+        addWall(6, gz, WallOrientation.WEST, kitchenWallKind)
+    }
+    return walls
+}
+
+fun buildStarterHouseFurniture(userId: String): List<PlacedFurniture> = listOf(
+    // Yatak Odası (gx 1..4, gz 1..3) — clear lane at (4,3) for Bedroom door (4,4,N)
+    PlacedFurniture("home_bed_$userId", userId, FurnitureKind.BED, gridX = 2, gridZ = 1, rotationQuarter = 0),
+    PlacedFurniture("home_lamp_$userId", userId, FurnitureKind.LAMP, gridX = 1, gridZ = 1, rotationQuarter = 0),
+    PlacedFurniture("home_book_$userId", userId, FurnitureKind.BOOKCASE, gridX = 3, gridZ = 1, rotationQuarter = 0),
+    PlacedFurniture("home_desk_$userId", userId, FurnitureKind.DESK, gridX = 1, gridZ = 3, rotationQuarter = 1),
+    PlacedFurniture("home_rug_bed_$userId", userId, FurnitureKind.RUG, gridX = 2, gridZ = 2, rotationQuarter = 0),
+    // Banyo (gx 5..8, gz 1..3) — clear lane at (5,3) for Bathroom door (5,4,N)
+    PlacedFurniture("home_shower_$userId", userId, FurnitureKind.SHOWER, gridX = 8, gridZ = 1, rotationQuarter = 0),
+    PlacedFurniture("home_tub_$userId", userId, FurnitureKind.BATHTUB, gridX = 7, gridZ = 2, rotationQuarter = 0),
+    PlacedFurniture("home_toilet_$userId", userId, FurnitureKind.TOILET, gridX = 6, gridZ = 1, rotationQuarter = 0),
+    PlacedFurniture("home_bath_plant_$userId", userId, FurnitureKind.PLANT, gridX = 8, gridZ = 3, rotationQuarter = 0),
+    // Salon (gx 1..3, gz 4..6) — clear lane at (3,4) for Salon door and (2,6) for Balcony door
+    PlacedFurniture("home_sofa_$userId", userId, FurnitureKind.SOFA, gridX = 1, gridZ = 5, rotationQuarter = 1),
+    PlacedFurniture("home_tv_$userId", userId, FurnitureKind.TV_UNIT, gridX = 3, gridZ = 5, rotationQuarter = 3),
+    PlacedFurniture("home_rug_living_$userId", userId, FurnitureKind.RUG, gridX = 2, gridZ = 5, rotationQuarter = 0),
+    PlacedFurniture("home_living_plant_$userId", userId, FurnitureKind.PLANT, gridX = 1, gridZ = 6, rotationQuarter = 0),
+    // Koridor (gx 4..5, gz 4..6) — central walkway unobstructed
+    PlacedFurniture("home_hall_rug_$userId", userId, FurnitureKind.RUG, gridX = 4, gridZ = 5, rotationQuarter = 0),
+    PlacedFurniture("home_hall_plant_$userId", userId, FurnitureKind.PLANT, gridX = 5, gridZ = 6, rotationQuarter = 0),
+    // Mutfak (gx 6..8, gz 4..6) — clear lane at (6,4) for Kitchen door
+    PlacedFurniture("home_stove_$userId", userId, FurnitureKind.STOVE, gridX = 7, gridZ = 4, rotationQuarter = 0),
+    PlacedFurniture("home_fridge_$userId", userId, FurnitureKind.FRIDGE, gridX = 8, gridZ = 4, rotationQuarter = 0),
+    PlacedFurniture("home_espresso_$userId", userId, FurnitureKind.ESPRESSO, gridX = 8, gridZ = 5, rotationQuarter = 3),
+    PlacedFurniture("home_dining_$userId", userId, FurnitureKind.DINING_TABLE, gridX = 7, gridZ = 6, rotationQuarter = 0),
+    // Balkon (gx 1..3, gz 7) — clear exit at (2,7)
+    PlacedFurniture("home_balcony_plant_$userId", userId, FurnitureKind.PLANT, gridX = 1, gridZ = 7, rotationQuarter = 0),
+    PlacedFurniture("home_balcony_lamp_$userId", userId, FurnitureKind.LAMP, gridX = 3, gridZ = 7, rotationQuarter = 0)
+)
+
 fun furnitureHalfExtents(kind: FurnitureKind): Pair<Float, Float> = when (kind) {
     FurnitureKind.RUG -> 0f to 0f // Walkable carpet
     FurnitureKind.FRIDGE -> 0.46f to 0.42f
@@ -432,11 +561,16 @@ fun resolveWallCollision(
     targetX: Float,
     targetZ: Float,
     walls: List<HomeWallSegment>,
-    radius: Float = 0.30f
+    radius: Float = 0.30f,
+    openDoorIds: Set<String> = emptySet(),
+    blockClosedDoors: Boolean = false
 ): Pair<Float, Float> {
     if (walls.isEmpty()) return targetX.coerceIn(-58f, 58f) to targetZ.coerceIn(-58f, 58f)
 
-    val solidWalls = walls.filter { it.kind != WallKind.DOOR }
+    val solidWalls = walls.filter { w ->
+        if (w.kind != WallKind.DOOR) true
+        else blockClosedDoors && w.id !in openDoorIds
+    }
     if (solidWalls.isEmpty()) return targetX.coerceIn(-58f, 58f) to targetZ.coerceIn(-58f, 58f)
 
     val halfTile = HOME_TILE_SIZE * 0.5f
@@ -528,7 +662,10 @@ enum class DistrictVenue(
     CAFE("Moda Kafe", "Kahve, kruvasan & sosyalleşme", -18.2f, -16.8f, 7.6f, 6.0f, 4.8f, "#A84A35", "#F3E8D4", "Kadıköy–Moda"),
     TEA_GARDEN("Moda Çay Bahçesi", "Semaver çayı, deniz havası & ilham", -18.5f, 16.8f, 8.2f, 5.6f, 1.4f, "#2F6E7E", "#EFE6D2", "Kadıköy Sahil"),
     PARK("Sahil Parkı", "Yürüyüş, koşu & temiz hava", -28.6f, 16.9f, 8.2f, 5.8f, 2.2f, "#4F6F61", "#DCE8D5", "Kadıköy Sahil"),
-    BOOKSTORE("Sahaflar & Kütüphane", "Nadir kitaplar & +%25 yazı bonusu", -28.2f, -16.8f, 7.8f, 6.2f, 5.4f, "#3A5A6B", "#ECE5D5", "Cağaloğlu"),
+    BOOKSTORE("Sahaflar Kitapçısı", "Nadir kitaplar & +%25 yazı bonusu", -28.2f, -16.8f, 7.8f, 6.2f, 5.4f, "#3A5A6B", "#ECE5D5", "Cağaloğlu"),
+    APARTMENT("Moda Apartmanı", "Çok katlı İstanbul apartmanı, lobi & komşular", -39.4f, 0.0f, 7.4f, 6.2f, 11.2f, "#7A4B3C", "#F0E4D2", "Kadıköy–Moda"),
+    LIBRARY("Moda Kütüphanesi", "Sessiz okuma salonu & +%30 ilham bonusu", 42.4f, -17.0f, 8.0f, 6.2f, 6.8f, "#2E5468", "#EFECE4", "Merkez Bulvar"),
+    RESTAURANT("Sahil Restoranı", "Akşam yemeği, şef mutfağı & sohbet", -41.4f, 16.8f, 7.8f, 5.8f, 5.2f, "#8D342E", "#F6ECE0", "Kadıköy Sahil"),
     OFFICE("Kariyer Merkezi", "İşe git, toplantı & terfi", 18.2f, -17.0f, 7.8f, 6.4f, 9.2f, "#2F4E68", "#E3E7EC", "Merkez Bulvar"),
     MARKET("Tasarım & Kuyumcu", "Yüzük, hediye & taze gıda", 18.2f, 16.6f, 7.2f, 5.4f, 5.2f, "#C99A4E", "#F5EFE2", "Bahariye"),
     BAKKAL("Moda Bakkalı", "Ekmek, çay, süt, meyve & günlük ihtiyaç", 9.8f, 16.6f, 5.4f, 4.6f, 3.8f, "#2E8B57", "#FAF3E3", "Kadıköy–Moda"),

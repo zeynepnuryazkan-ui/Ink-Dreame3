@@ -89,6 +89,7 @@ import com.example.data.model.VnChoice
 import com.example.data.model.WallKind
 import com.example.data.model.WallOrientation
 import com.example.data.model.WallVisibilityMode
+import com.example.data.model.WeatherKind
 import com.example.data.model.SpecialDayTheme
 import com.example.data.model.WorldTapTarget
 import com.example.data.model.computeSimMood
@@ -593,6 +594,12 @@ class GameViewModel(
 
     private val _timeMood = MutableStateFlow(TimeMood.MORNING)
     val timeMood = _timeMood.asStateFlow()
+
+    private val _weatherKind = MutableStateFlow(WeatherKind.CLEAR)
+    val weatherKind = _weatherKind.asStateFlow()
+
+    private val _openDoorIds = MutableStateFlow<Set<String>>(emptySet())
+    val openDoorIds = _openDoorIds.asStateFlow()
 
     private val _simSpeed = MutableStateFlow(SimSpeed.NORMAL)
     val simSpeed = _simSpeed.asStateFlow()
@@ -1374,7 +1381,9 @@ class GameViewModel(
                                     targetX = clampedX,
                                     targetZ = clampedZ,
                                     walls = homeWalls.value,
-                                    radius = 0.28f
+                                    radius = 0.28f,
+                                    openDoorIds = _openDoorIds.value,
+                                    blockClosedDoors = true
                                 )
                                 resolveFurnitureCollision(
                                     oldX = _playerX.value,
@@ -2096,6 +2105,20 @@ class GameViewModel(
         showToast("Saat: ${next.displayHour}:00 · ${next.label}", "#1B2A38")
     }
 
+    fun cycleWeather() {
+        val next = _weatherKind.value.next()
+        _weatherKind.value = next
+        showToast("Hava durumu: ${next.label}", "#2F6E7E")
+    }
+
+    fun toggleDoor(wall: HomeWallSegment) {
+        if (wall.kind != WallKind.DOOR) return
+        val current = _openDoorIds.value
+        val opening = wall.id !in current
+        _openDoorIds.value = if (opening) current + wall.id else current - wall.id
+        showToast(if (opening) "Kapı açıldı." else "Kapı kapatıldı.", if (opening) "#4F6F61" else "#1B2A38")
+    }
+
     fun onRayPick(result: RayPickResult) {
         if (_isBuildMode.value) {
             handleBuildPick(result)
@@ -2131,6 +2154,9 @@ class GameViewModel(
             }
             is RayPickResult.PickedCat -> {
                 _worldTapTarget.value = WorldTapTarget.StreetCat(result.cat)
+            }
+            is RayPickResult.PickedDoor -> {
+                toggleDoor(result.wall)
             }
             is RayPickResult.PickedFurniture -> {
                 _worldTapTarget.value = WorldTapTarget.HomeFurniture(result.item)
@@ -2556,6 +2582,25 @@ class GameViewModel(
                 "Evin ${nextSpec.title} seviyesine yükseldi!"
             }
             showToast(msg, "#C99A4E")
+        }
+    }
+
+    fun upgradeToModernStarterHome() {
+        viewModelScope.launch {
+            val result = repository.resetToModernStarterHome(currentUserId)
+            if (result.isSuccess) {
+                _openDoorIds.value = emptySet()
+                _selectedFurnitureId.value = null
+                _movingFurnitureId.value = null
+                _playerX.value = FRONT_PORCH_X
+                _playerZ.value = FRONT_PORCH_Z
+                _playerFacing.value = kotlin.math.PI.toFloat()
+                walkTarget = null
+                pendingSubWaypoint = null
+                showToast("Modern 6 bölümlü ev planı yüklendi! Kapılara dokunarak açıp kapatabilirsin.", "#4F6F61")
+            } else {
+                showToast("Ev planı güncellenemedi.", "#A84A35")
+            }
         }
     }
 
@@ -3114,7 +3159,12 @@ class GameViewModel(
             return
         }
         when (venue) {
-            DistrictVenue.CAFE, DistrictVenue.BOOKSTORE, DistrictVenue.BAKKAL -> {
+            DistrictVenue.CAFE,
+            DistrictVenue.BOOKSTORE,
+            DistrictVenue.BAKKAL,
+            DistrictVenue.APARTMENT,
+            DistrictVenue.LIBRARY,
+            DistrictVenue.RESTAURANT -> {
                 enterModaVenueInterior(venue)
             }
             DistrictVenue.TEA_GARDEN -> {
@@ -6521,6 +6571,137 @@ class GameViewModel(
                     InteriorStationKind.CAMPAIGN_DESK -> openPolitics(0)
                     InteriorStationKind.PRESS_CORNER -> openPolitics(3)
                     else -> Unit
+                }
+            }
+            InteriorKind.APARTMENT_LOBBY -> {
+                if (profile != null) {
+                    when (station.kind) {
+                        InteriorStationKind.MAILBOX_LOBBY -> {
+                            val unpaid = _homeBills.value.count { !it.isPaid }
+                            if (unpaid > 0) {
+                                _activePanel.value = ActivePanel.EXPANSION
+                                showToast("$unpaid ödenmemiş fatura var! Faturalar sekmesi açıldı.", "#C99A4E")
+                            } else {
+                                viewModelScope.launch {
+                                    repository.updateProfileFields(
+                                        currentUserId,
+                                        mapOf("socialNeed" to (profile.socialNeed + 10).coerceAtMost(100))
+                                    )
+                                }
+                                showToast("Apartman posta kutusunda okur mektupları buldun! (+10 Sosyal)", "#4F6F61")
+                            }
+                        }
+                        InteriorStationKind.ELEVATOR -> {
+                            viewModelScope.launch {
+                                repository.updateProfileFields(
+                                    currentUserId,
+                                    mapOf(
+                                        "socialNeed" to (profile.socialNeed + 20).coerceAtMost(100),
+                                        "funNeed" to (profile.funNeed + 14).coerceAtMost(100),
+                                        "inspiration" to (profile.inspiration + 12).coerceAtMost(100)
+                                    )
+                                )
+                            }
+                            showToast("Üst kattaki komşularla çay içip sohbet ettin! (+20 Sosyal, +12 İlham)", "#2F6E7E")
+                        }
+                        InteriorStationKind.HOME_SOFA -> {
+                            _isSeated.value = true
+                            _activeHomeActivity.value = ActiveHomeActivity(
+                                furnitureId = station.id,
+                                kind = FurnitureKind.SOFA,
+                                title = "Moda Apartmanı Lobisinde Dinleniyorsun",
+                                needLabel = "Enerji & Sosyal",
+                                needField = "energy"
+                            )
+                            viewModelScope.launch {
+                                repository.updateProfileFields(
+                                    currentUserId,
+                                    mapOf(
+                                        "energy" to (profile.energy + 18).coerceAtMost(100),
+                                        "socialNeed" to (profile.socialNeed + 12).coerceAtMost(100)
+                                    )
+                                )
+                            }
+                            showToast("Apartman lobisinde soluklandın! (+18 Enerji, +12 Sosyal)", "#4F6F61")
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+            InteriorKind.LIBRARY -> {
+                if (profile != null) {
+                    when (station.kind) {
+                        InteriorStationKind.READING_DESK -> {
+                            _isSeated.value = true
+                            _activeHomeActivity.value = ActiveHomeActivity(
+                                furnitureId = station.id,
+                                kind = FurnitureKind.DESK,
+                                title = "${station.title} — Sessiz Çalışıyorsun",
+                                needLabel = "İlham & Odak",
+                                needField = "inspiration"
+                            )
+                            viewModelScope.launch {
+                                repository.updateProfileFields(
+                                    currentUserId,
+                                    mapOf(
+                                        "inspiration" to (profile.inspiration + 30).coerceAtMost(100),
+                                        "energy" to (profile.energy + 8).coerceAtMost(100)
+                                    )
+                                )
+                                grantNeedsShields(energyTicks = 3)
+                            }
+                            showToast("Kütüphanede sessiz araştırma yaptın! (+30 İlham, odak bonusu aktif)", "#2E5468")
+                        }
+                        InteriorStationKind.BOOK_RACK -> {
+                            viewModelScope.launch {
+                                repository.updateProfileFields(
+                                    currentUserId,
+                                    mapOf(
+                                        "inspiration" to (profile.inspiration + 24).coerceAtMost(100),
+                                        "funNeed" to (profile.funNeed + 12).coerceAtMost(100)
+                                    )
+                                )
+                            }
+                            showToast("Nadir İstanbul arşivlerini inceledin! (+24 İlham)", "#2F6E7E")
+                        }
+                        else -> openPanel(ActivePanel.SHOWCASE)
+                    }
+                }
+            }
+            InteriorKind.RESTAURANT -> {
+                if (profile != null) {
+                    val mealCost = 140L
+                    when (station.kind) {
+                        InteriorStationKind.CHEF_PASS, InteriorStationKind.SEATING_TABLE -> {
+                            if (profile.money < mealCost) {
+                                showToast("Akşam yemeği için $mealCost ₺ gerekli.", "#A84A35")
+                            } else {
+                                _isSeated.value = true
+                                _activeHomeActivity.value = ActiveHomeActivity(
+                                    furnitureId = station.id,
+                                    kind = FurnitureKind.DINING_TABLE,
+                                    title = "${station.title} — Akşam Yemeği",
+                                    needLabel = "Açlık & Sosyal",
+                                    needField = "hunger"
+                                )
+                                viewModelScope.launch {
+                                    repository.updateProfileFields(
+                                        currentUserId,
+                                        mapOf(
+                                            "money" to (profile.money - mealCost),
+                                            "hunger" to (profile.hunger + 48).coerceAtMost(100),
+                                            "energy" to (profile.energy + 24).coerceAtMost(100),
+                                            "socialNeed" to (profile.socialNeed + 20).coerceAtMost(100),
+                                            "funNeed" to (profile.funNeed + 18).coerceAtMost(100)
+                                        )
+                                    )
+                                    grantNeedsShields(satietyTicks = 5, energyTicks = 3)
+                                }
+                                showToast("Sahil Restoranı'nda şef menüsü! (+48 Açlık, +24 Enerji, +20 Sosyal)", "#8D342E")
+                            }
+                        }
+                        else -> Unit
+                    }
                 }
             }
         }

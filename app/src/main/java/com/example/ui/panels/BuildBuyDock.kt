@@ -114,6 +114,7 @@ fun BuildBuyDock(
     onApplyFloor: (HomeFloorStyle) -> Unit,
     onApplyWall: (HomeWallStyle) -> Unit,
     onUpgradeHomeTier: () -> Unit = {},
+    onApplyModernStarterHome: () -> Unit = {},
     onExitBuildMode: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -366,11 +367,36 @@ fun BuildBuyDock(
                             }
                         }
                     } else {
-                        Text(
-                            text = "İpucu: Kapı veya Pencere seçip mevcut bir duvarın üstüne dokunarak doğrudan dönüştürebilirsin!",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF7BE8C6)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "İpucu: Kapı veya Pencere seçip duvara dokunarak dönüştür. Canlı modda kapıya dokunup aç/kapat.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF7BE8C6),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Surface(
+                                onClick = onApplyModernStarterHome,
+                                shape = RoundedCornerShape(12.dp),
+                                color = MarmaraTeal,
+                                border = BorderStroke(1.dp, BrassGold),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("build_modern_starter_home_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.MeetingRoom, contentDescription = "Modern Ev Planı", tint = BrassGold, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Modern Ev Planı", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = ParchmentLight)
+                                }
+                            }
+                        }
                     }
                 }
 

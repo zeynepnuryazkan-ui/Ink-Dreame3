@@ -115,6 +115,9 @@ interface InkDreamsDao {
     @Query("DELETE FROM home_furniture WHERE id = :itemId")
     suspend fun deleteHomeFurniture(itemId: String)
 
+    @Query("DELETE FROM home_furniture WHERE userId = :userId")
+    suspend fun deleteAllHomeFurniture(userId: String)
+
     // --- Home Walls / Doors / Windows ---
     @Query("SELECT * FROM home_walls WHERE userId = :userId")
     fun observeHomeWalls(userId: String): Flow<List<HomeWallEntity>>
@@ -127,6 +130,9 @@ interface InkDreamsDao {
 
     @Query("DELETE FROM home_walls WHERE id = :wallId")
     suspend fun deleteHomeWall(wallId: String)
+
+    @Query("DELETE FROM home_walls WHERE userId = :userId")
+    suspend fun deleteAllHomeWalls(userId: String)
 
     // --- Sim Relationships & Autonomous Family / Town NPCs ---
     @Query("SELECT * FROM sim_relationships WHERE userId = :userId ORDER BY isChild DESC, romance DESC, friendship DESC")
