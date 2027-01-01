@@ -109,6 +109,8 @@ import com.example.ui.gl.SimsGLSurfaceView
 import com.example.ui.gl.WorldRenderSnapshot
 import androidx.compose.material.icons.rounded.LocalTaxi
 import com.example.ui.hud.ActiveVehicleHud
+import com.example.ui.hud.CompactMiniMapOverlay
+import com.example.ui.hud.ExpandedMiniMapDialog
 import com.example.ui.hud.SimsBottomControlBar
 import com.example.ui.hud.SimsDrawerPanel
 import com.example.ui.hud.VehicleProximityPill
@@ -117,6 +119,8 @@ import com.example.ui.panels.CinemaSheet
 import com.example.ui.panels.CourthouseSheet
 import com.example.ui.panels.DockedFerryDistrictHud
 import com.example.ui.panels.DockedForeignPlazaHud
+import com.example.ui.panels.FerryVenuePromptPill
+import com.example.ui.panels.FerryVenueSheet
 import com.example.ui.panels.ForeignPublisherSheet
 import com.example.ui.panels.ForeignStopPromptDialog
 import com.example.ui.panels.HospitalSheet
@@ -208,6 +212,10 @@ fun GameWorldScreen(
     val dockedForeignRoute by viewModel.dockedForeignRoute.collectAsStateWithLifecycle()
     val foreignStopPrompt by viewModel.foreignStopPrompt.collectAsStateWithLifecycle()
     val dockedFerryRoute by viewModel.dockedFerryRoute.collectAsStateWithLifecycle()
+    val discoveredFerrySpots by viewModel.discoveredFerrySpots.collectAsStateWithLifecycle()
+    val activeFerryVenueSpot by viewModel.activeFerryVenueSpot.collectAsStateWithLifecycle()
+    val nearbyFerrySpot by viewModel.nearbyFerrySpot.collectAsStateWithLifecycle()
+    val showExpandedMiniMap by viewModel.showExpandedMiniMap.collectAsStateWithLifecycle()
     val vehiclePrompt by viewModel.vehiclePrompt.collectAsStateWithLifecycle()
     val courthouseSession by viewModel.courthouseSession.collectAsStateWithLifecycle()
     val visualNovelState by viewModel.visualNovelState.collectAsStateWithLifecycle()
@@ -639,6 +647,25 @@ fun GameWorldScreen(
                     }
                 }
             }
+
+            // Live Interactive Mini-Map (Moda & Karaköy / opposite shores)
+            if (!isBuildMode && activeDrawer == HudDrawerTab.NONE && dockedForeignRoute == null) {
+                CompactMiniMapOverlay(
+                    dockedFerryRoute = dockedFerryRoute,
+                    playerX = playerX,
+                    playerZ = playerZ,
+                    playerFacing = playerFacing,
+                    simNpcs = simNpcs,
+                    onlinePlayers = onlinePlayers,
+                    discoveredSpotIds = discoveredFerrySpots,
+                    timeSec = worldTime,
+                    onOpenExpanded = viewModel::toggleExpandedMiniMap,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .padding(top = 122.dp, end = 10.dp)
+                )
+            }
         }
 
         // Active Driving Cockpit / Ferry Deck HUD vs Normal Sims 4 Bottom HUD
@@ -730,11 +757,23 @@ fun GameWorldScreen(
                             verticalAlignment = Alignment.Bottom
                         ) {
                             VirtualJoystick(onMove = viewModel::setJoystick)
-                            vehiclePrompt?.let { prompt ->
-                                VehicleProximityPill(
-                                    prompt = prompt,
-                                    onBoard = viewModel::boardVehicleById
-                                )
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                nearbyFerrySpot?.let { nearSpot ->
+                                    FerryVenuePromptPill(
+                                        spot = nearSpot,
+                                        discovered = nearSpot.id in discoveredFerrySpots,
+                                        onEnter = { viewModel.openFerrySpotInteraction(nearSpot) }
+                                    )
+                                }
+                                vehiclePrompt?.let { prompt ->
+                                    VehicleProximityPill(
+                                        prompt = prompt,
+                                        onBoard = viewModel::boardVehicleById
+                                    )
+                                }
                             }
                         }
                     } else {
@@ -803,6 +842,34 @@ fun GameWorldScreen(
 
             if (isSleeping) {
                 SleepNightAtmosphereOverlay(modifier = Modifier.fillMaxSize())
+            }
+
+            if (showExpandedMiniMap) {
+                ExpandedMiniMapDialog(
+                    dockedFerryRoute = dockedFerryRoute,
+                    playerX = playerX,
+                    playerZ = playerZ,
+                    playerFacing = playerFacing,
+                    simNpcs = simNpcs,
+                    onlinePlayers = onlinePlayers,
+                    discoveredSpotIds = discoveredFerrySpots,
+                    timeSec = worldTime,
+                    onClose = viewModel::closeExpandedMiniMap,
+                    onWalkToFerrySpot = viewModel::walkToFerrySpot,
+                    onTravelToFerryRoute = viewModel::travelToDistrictFromMiniMap,
+                    onWalkToModaVenue = viewModel::walkToModaVenueFromMiniMap
+                )
+            }
+
+            activeFerryVenueSpot?.let { venueSpot ->
+                FerryVenueSheet(
+                    spot = venueSpot,
+                    playerMoney = profile.money,
+                    discovered = venueSpot.id in discoveredFerrySpots,
+                    onClose = viewModel::closeFerrySpotSheet,
+                    onPrimaryAction = { viewModel.performFerrySpotAction(venueSpot, secondary = false) },
+                    onSecondaryAction = { viewModel.performFerrySpotAction(venueSpot, secondary = true) }
+                )
             }
 
             val currentActivity = activeHomeActivity

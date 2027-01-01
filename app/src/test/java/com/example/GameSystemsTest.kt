@@ -307,4 +307,44 @@ class GameSystemsTest {
             db.close()
         }
     }
+
+    @Test
+    fun `expanded karakoy district allows walking through kamondo steps and blocks solid buildings`() {
+        val spots = com.example.data.model.ferrySpotsForRoute(com.example.data.model.FerryRoute.KARAKOY)
+        assertTrue(spots.size >= 8)
+
+        // Player can walk straight through Kamondo Steps along central avenue (-14.0, z: 68 -> 73)
+        val (stepX, stepZ) = com.example.data.model.clampAndResolveFerryWalk(
+            route = com.example.data.model.FerryRoute.KARAKOY,
+            oldX = -14.0f, oldZ = 68.5f,
+            targetX = -14.0f, targetZ = 71.2f
+        )
+        assertEquals(-14.0f, stepX, 0.05f)
+        assertEquals(71.2f, stepZ, 0.05f)
+
+        // Player cannot walk straight inside Karaköy Art Café (-20.2, 66.0, w=4.4, d=4.0)
+        val (blockedX, blockedZ) = com.example.data.model.clampAndResolveFerryWalk(
+            route = com.example.data.model.FerryRoute.KARAKOY,
+            oldX = -20.2f, oldZ = 62.6f,
+            targetX = -20.2f, targetZ = 66.0f
+        )
+        assertTrue("Expected player stopped before café front wall, got z=$blockedZ", blockedZ <= 63.8f)
+
+        // Nearest spot at Kamondo door finds Kamondo Steps
+        val near = com.example.data.model.findNearestFerrySpot(
+            com.example.data.model.FerryRoute.KARAKOY, -14.0f, 69.2f
+        )
+        assertEquals("karakoy_kamondo", near?.id)
+
+        // Ambient Karaköy residents stay within walkable bounds and move over time
+        val bounds = com.example.data.model.ferryDistrictBounds(com.example.data.model.FerryRoute.KARAKOY)
+        val r0 = com.example.data.model.ferryDistrictResidentsAt(com.example.data.model.FerryRoute.KARAKOY, 0f)
+        val r5 = com.example.data.model.ferryDistrictResidentsAt(com.example.data.model.FerryRoute.KARAKOY, 5f)
+        assertTrue(r0.size >= 3)
+        r0.forEach {
+            assertTrue(it.x in bounds.minX..bounds.maxX)
+            assertTrue(it.z in bounds.minZ..bounds.maxZ)
+        }
+        assertTrue(r0.first().x != r5.first().x || r0.first().z != r5.first().z)
+    }
 }

@@ -99,6 +99,12 @@ import com.example.data.model.furnitureFrontSpot
 import com.example.data.model.homeGridToWorld
 import com.example.data.model.homeTierSpecFor
 import com.example.data.model.isInsideHouse
+import com.example.data.model.FerryDistrictSpot
+import com.example.data.model.FerrySpotCategory
+import com.example.data.model.clampAndResolveFerryWalk
+import com.example.data.model.ferryDistrictBounds
+import com.example.data.model.ferrySpotsForRoute
+import com.example.data.model.findNearestFerrySpot
 import com.example.data.model.resolveFurnitureCollision
 import com.example.data.model.resolveWallCollision
 import com.example.data.model.wallEdgeWorldCenter
@@ -624,6 +630,18 @@ class GameViewModel(
     private val _dockedFerryRoute = MutableStateFlow<FerryRoute?>(null)
     val dockedFerryRoute = _dockedFerryRoute.asStateFlow()
 
+    private val _discoveredFerrySpots = MutableStateFlow<Set<String>>(emptySet())
+    val discoveredFerrySpots = _discoveredFerrySpots.asStateFlow()
+
+    private val _activeFerryVenueSpot = MutableStateFlow<FerryDistrictSpot?>(null)
+    val activeFerryVenueSpot = _activeFerryVenueSpot.asStateFlow()
+
+    private val _nearbyFerrySpot = MutableStateFlow<FerryDistrictSpot?>(null)
+    val nearbyFerrySpot = _nearbyFerrySpot.asStateFlow()
+
+    private val _showExpandedMiniMap = MutableStateFlow(false)
+    val showExpandedMiniMap = _showExpandedMiniMap.asStateFlow()
+
     private data class TourWaypoint(
         val x: Float,
         val z: Float,
@@ -650,6 +668,7 @@ class GameViewModel(
     private var pendingVenueInteract: DistrictVenue? = null
     private var pendingForeignSpot: ForeignPlazaSpot? = null
     private var pendingFerrySpot: ForeignPlazaSpot? = null
+    private var pendingFerryVenueSpot: FerryDistrictSpot? = null
     private val pendingTourQueue = ArrayDeque<TourWaypoint>()
     private var pendingNextTourStop: TourWaypoint? = null
     private var activeTourInspect: TourWaypoint? = null
@@ -994,6 +1013,7 @@ class GameViewModel(
                         pendingVenueInteract = null
                         pendingForeignSpot = null
                         pendingFerrySpot = null
+                        pendingFerryVenueSpot = null
                         clearTourState()
                         playerStuckTimer = 0f
                     } else if (activeTourInspect != null) {
@@ -1091,6 +1111,10 @@ class GameViewModel(
                                         }
                                     }
                                 }
+                                pendingFerryVenueSpot?.let { spot ->
+                                    pendingFerryVenueSpot = null
+                                    openFerrySpotInteraction(spot)
+                                }
                             }
                         }
                     }
@@ -1151,9 +1175,14 @@ class GameViewModel(
                     }
                     }
                     updateVehicleProximityPrompt()
+                    val currentDocked = _dockedFerryRoute.value
+                    _nearbyFerrySpot.value = if (currentDocked != null) {
+                        findNearestFerrySpot(currentDocked, _playerX.value, _playerZ.value, maxDist = 2.9f)
+                    } else null
                 } else {
                     _isMoving.value = false
                     _vehiclePrompt.value = null
+                    _nearbyFerrySpot.value = null
                 }
 
                 val currentProfile = (profileState.value as? ProfileUiState.Ready)?.profile
@@ -1664,6 +1693,9 @@ class GameViewModel(
                     }
                 }
             }
+            is RayPickResult.PickedFerryVenueSpot -> {
+                walkToFerrySpot(result.spot)
+            }
             is RayPickResult.PickedPool -> {
                 _worldTapTarget.value = WorldTapTarget.SwimmingPool
             }
@@ -1675,6 +1707,7 @@ class GameViewModel(
                 pendingVenueInteract = null
                 pendingForeignSpot = null
                 pendingFerrySpot = null
+                pendingFerryVenueSpot = null
                 clearTourState()
                 val inForeign = _dockedForeignRoute.value != null
                 val dockedFerry = _dockedFerryRoute.value
@@ -4904,6 +4937,8 @@ class GameViewModel(
         }
         clearTourState()
         _dockedFerryRoute.value = route
+        _activeFerryVenueSpot.value = null
+        _showExpandedMiniMap.value = false
         _activeVehicleSession.value = null
         _isSeated.value = false
         _playerX.value = spawnX
@@ -4918,6 +4953,9 @@ class GameViewModel(
     fun reboardFerryForReturn(route: FerryRoute) {
         val ferry = vehicles.firstOrNull { it.kind == VehicleKind.FERRY } ?: return
         _worldTapTarget.value = null
+        _activeFerryVenueSpot.value = null
+        _nearbyFerrySpot.value = null
+        _showExpandedMiniMap.value = false
         _activePanel.value = ActivePanel.NONE
         clearTourState()
         _dockedFerryRoute.value = null
@@ -4967,9 +5005,11 @@ class GameViewModel(
             TourWaypoint(14.2f, 62.6f, "Çınaraltı sahilinde Boğaz akıntısı izleniyor...", 2.0f, 12.8f, 66.2f)
         )
         FerryRoute.KARAKOY -> listOf(
-            TourWaypoint(-14.0f, 60.6f, "Karaköy rıhtımında sanat galerileri geziliyor...", 1.7f, -14.0f, 65.0f),
-            TourWaypoint(-17.8f, 62.6f, "Bohem sokaklar ve Kamondo hattı keşfediliyor...", 2.2f, -19.2f, 66.2f),
-            TourWaypoint(-10.8f, 62.8f, "Galata kıyı hattında edebi notlar tutuluyor...", 2.2f, -8.8f, 66.2f)
+            TourWaypoint(-20.2f, 62.7f, "Karaköy Art Café önünden geçiliyor...", 1.5f, -20.2f, 66.0f),
+            TourWaypoint(-14.0f, 69.2f, "Kamondo Merdivenleri'nden üst sokağa çıkılıyor...", 1.9f, -14.0f, 72.0f),
+            TourWaypoint(-19.4f, 74.2f, "Karaköy Modern Galeri sergisi izleniyor...", 2.0f, -19.4f, 77.5f),
+            TourWaypoint(-14.0f, 77.3f, "Galata Kulesi Terası manzarası seyrediliyor...", 2.4f, -14.0f, 80.6f),
+            TourWaypoint(-8.6f, 74.2f, "Kamondo Sahaf raflarına göz atılıyor...", 1.9f, -8.6f, 77.5f)
         )
     }
 
@@ -4978,7 +5018,7 @@ class GameViewModel(
         FerryRoute.EMINONU -> TourWaypoint(-38.2f, 62.0f, "Mısır Çarşısı Kafesi'nde yazı yazılıyor...", 2.5f, -38.2f, 65.5f)
         FerryRoute.ADALAR -> TourWaypoint(32.8f, 46.2f, "Ada Sahil Kafesi'nde dingin yazım...", 2.5f, 32.8f, 49.0f)
         FerryRoute.BESIKTAS -> TourWaypoint(12.8f, 62.4f, "Çınaraltı Kafesi'nde satırlar dökülüyor...", 2.5f, 12.8f, 66.2f)
-        FerryRoute.KARAKOY -> TourWaypoint(-19.2f, 62.4f, "Karaköy Art Café'de eskiz & yazı...", 2.5f, -19.2f, 66.2f)
+        FerryRoute.KARAKOY -> TourWaypoint(-20.2f, 62.7f, "Karaköy Art Café'de eskiz & yazı...", 2.5f, -20.2f, 66.0f)
     }
 
     private fun ferryPublisherSpotFor(route: FerryRoute): Pair<Float, Float> = when (route) {
@@ -4986,7 +5026,7 @@ class GameViewModel(
         FerryRoute.EMINONU -> -25.8f to 62.2f
         FerryRoute.ADALAR -> 43.2f to 46.4f
         FerryRoute.BESIKTAS -> 23.4f to 62.4f
-        FerryRoute.KARAKOY -> -8.8f to 62.4f
+        FerryRoute.KARAKOY -> -7.8f to 62.6f
     }
 
     private fun ferryWalkBounds(
@@ -4995,22 +5035,226 @@ class GameViewModel(
         curZ: Float,
         nextX: Float,
         nextZ: Float
-    ): Pair<Float, Float> = when (route) {
-        FerryRoute.USKUDAR -> {
-            if (nextZ < 58.2f) {
-                if (curZ >= 58.2f && nextX !in 4.0f..7.2f) {
-                    nextX.coerceIn(-5.0f, 13.0f) to 58.2f
-                } else {
-                    nextX.coerceIn(4.1f, 7.1f) to nextZ.coerceIn(49.2f, 58.2f)
-                }
+    ): Pair<Float, Float> = clampAndResolveFerryWalk(route, curX, curZ, nextX, nextZ, radius = 0.28f)
+
+    fun toggleExpandedMiniMap() {
+        _showExpandedMiniMap.value = !_showExpandedMiniMap.value
+    }
+
+    fun closeExpandedMiniMap() {
+        _showExpandedMiniMap.value = false
+    }
+
+    fun walkToFerrySpot(spot: FerryDistrictSpot) {
+        if (_dockedFerryRoute.value != spot.route) {
+            boardFerry(spot.route)
+            _showExpandedMiniMap.value = false
+            return
+        }
+        clearTourState()
+        _showExpandedMiniMap.value = false
+        _worldTapTarget.value = null
+        _activeFerryVenueSpot.value = null
+        pendingFurnitureUse = null
+        pendingSimInteract = null
+        pendingVenueInteract = null
+        pendingForeignSpot = null
+        pendingFerrySpot = null
+        pendingFerryVenueSpot = spot
+        val dist = hypot(spot.doorX - _playerX.value, spot.doorZ - _playerZ.value)
+        if (dist <= 1.8f) {
+            pendingFerryVenueSpot = null
+            openFerrySpotInteraction(spot)
+        } else {
+            // Route via wide central Kamondo avenue when walking between lower quay and upper Karaköy boulevard
+            if (spot.route == FerryRoute.KARAKOY &&
+                ((_playerZ.value < 69.0f && spot.doorZ > 72.0f) || (_playerZ.value > 72.0f && spot.doorZ < 69.0f))
+            ) {
+                pendingSubWaypoint = spot.doorX to spot.doorZ
+                setPlayerWalkDestination(-14.0f, 71.2f)
             } else {
-                nextX.coerceIn(-5.0f, 13.0f) to nextZ.coerceIn(58.2f, 71.5f)
+                pendingSubWaypoint = null
+                setPlayerWalkDestination(spot.doorX, spot.doorZ)
+            }
+            _activeActionLabel.value = "${spot.title} mekanına yürünüyor"
+        }
+    }
+
+    fun openFerrySpotInteraction(spot: FerryDistrictSpot) {
+        if (spot.id !in _discoveredFerrySpots.value) {
+            _discoveredFerrySpots.value = _discoveredFerrySpots.value + spot.id
+            val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+            if (profile != null) {
+                viewModelScope.launch {
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "inspiration" to (profile.inspiration + spot.discoveryInspiration).coerceAtMost(100),
+                            "reputation" to (profile.reputation + spot.discoveryReputation)
+                        )
+                    )
+                }
+                showToast("Yeni mekan keşfedildi: ${spot.title}! (+${spot.discoveryInspiration} İlham, +${spot.discoveryReputation} İtibar)", "#C99A4E")
             }
         }
-        FerryRoute.EMINONU -> nextX.coerceIn(-41.0f, -23.0f) to nextZ.coerceIn(58.5f, 71.5f)
-        FerryRoute.ADALAR -> nextX.coerceIn(29.5f, 46.5f) to nextZ.coerceIn(43.2f, 55.0f)
-        FerryRoute.KARAKOY -> nextX.coerceIn(-22.5f, -5.5f) to nextZ.coerceIn(58.5f, 71.5f)
-        FerryRoute.BESIKTAS -> nextX.coerceIn(9.5f, 26.5f) to nextZ.coerceIn(58.5f, 71.5f)
+        _activeFerryVenueSpot.value = spot
+    }
+
+    fun closeFerrySpotSheet() {
+        _activeFerryVenueSpot.value = null
+    }
+
+    fun performFerrySpotAction(spot: FerryDistrictSpot, secondary: Boolean = false) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val cost = if (secondary) spot.secondaryCost else spot.primaryCost
+        if (cost > 0L && profile.money < cost) {
+            showToast("Yeterli bakiye yok ($cost ₺ gerekiyor).", "#D64545")
+            return
+        }
+        _activeFerryVenueSpot.value = null
+
+        when (spot.category) {
+            FerrySpotCategory.BOOKSTORE -> {
+                openPanel(ActivePanel.SHOWCASE)
+            }
+            FerrySpotCategory.PUBLISHER -> {
+                openRemoteFerryPublisher(spot.route)
+            }
+            FerrySpotCategory.CAFE -> {
+                if (!secondary) {
+                    writeAtRemoteFerryCafe(spot.route)
+                } else {
+                    viewModelScope.launch {
+                        repository.updateProfileFields(
+                            currentUserId,
+                            mapOf(
+                                "money" to (profile.money - cost).coerceAtLeast(0L),
+                                "hunger" to (profile.hunger + 34).coerceAtMost(100),
+                                "energy" to (profile.energy + 22).coerceAtMost(100),
+                                "inspiration" to (profile.inspiration + 14).coerceAtMost(100)
+                            )
+                        )
+                    }
+                    showToast("${spot.title}: Sıcak kahve & atıştırmalık! (+34 Açlık, +22 Enerji, +14 İlham)", "#B96A42")
+                }
+            }
+            FerrySpotCategory.BAKERY -> {
+                viewModelScope.launch {
+                    if (!secondary) {
+                        repository.updateProfileFields(
+                            currentUserId,
+                            mapOf(
+                                "money" to (profile.money - cost).coerceAtLeast(0L),
+                                "hunger" to (profile.hunger + 44).coerceAtMost(100),
+                                "energy" to (profile.energy + 28).coerceAtMost(100),
+                                "funNeed" to (profile.funNeed + 16).coerceAtMost(100)
+                            )
+                        )
+                        showToast("${spot.title}: Fıstıklı baklava & çay! (+44 Açlık, +28 Enerji)", "#D4882A")
+                    } else {
+                        repository.updateProfileFields(
+                            currentUserId,
+                            mapOf("money" to (profile.money - cost).coerceAtLeast(0L))
+                        )
+                        repository.addInventoryItem(
+                            currentUserId, InventoryCategory.GIFT, "gift_baklava_box", "Karaköy Baklava Kutusu", cost
+                        )
+                        showToast("Çantana Karaköy Baklava Kutusu eklendi!", "#D4882A")
+                    }
+                }
+            }
+            FerrySpotCategory.GALLERY -> {
+                viewModelScope.launch {
+                    if (!secondary) {
+                        repository.updateProfileFields(
+                            currentUserId,
+                            mapOf(
+                                "inspiration" to (profile.inspiration + 28).coerceAtMost(100),
+                                "funNeed" to (profile.funNeed + 18).coerceAtMost(100),
+                                "reputation" to (profile.reputation + 5)
+                            )
+                        )
+                        showToast("Sergiyi gezdin! (+28 İlham, +18 Eğlence, +5 İtibar)", "#7C3E4F")
+                    } else {
+                        repository.updateProfileFields(
+                            currentUserId,
+                            mapOf("money" to (profile.money - cost).coerceAtLeast(0L))
+                        )
+                        repository.addInventoryItem(
+                            currentUserId, InventoryCategory.ART, "art_karakoy_print", "Karaköy Galeri Baskısı", cost
+                        )
+                        showToast("Özgün sanat baskısı çantana eklendi!", "#7C3E4F")
+                    }
+                }
+            }
+            FerrySpotCategory.MUSIC_SHOP -> {
+                viewModelScope.launch {
+                    if (!secondary) {
+                        repository.updateProfileFields(
+                            currentUserId,
+                            mapOf(
+                                "funNeed" to (profile.funNeed + 30).coerceAtMost(100),
+                                "inspiration" to (profile.inspiration + 16).coerceAtMost(100)
+                            )
+                        )
+                        showToast("45'lik plak dinledin! (+30 Eğlence, +16 İlham)", "#4B3759")
+                    } else {
+                        repository.updateProfileFields(
+                            currentUserId,
+                            mapOf("money" to (profile.money - cost).coerceAtLeast(0L))
+                        )
+                        repository.addInventoryItem(
+                            currentUserId, InventoryCategory.GIFT, "gift_leather_journal", "Deri Kaplı Yazar Defteri", cost
+                        )
+                        showToast("Deri kaplı defter çantana eklendi!", "#4B3759")
+                    }
+                }
+            }
+            FerrySpotCategory.STEPS -> {
+                viewModelScope.launch {
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "inspiration" to (profile.inspiration + 20).coerceAtMost(100),
+                            "funNeed" to (profile.funNeed + 14).coerceAtMost(100),
+                            "reputation" to (profile.reputation + 6)
+                        )
+                    )
+                }
+                showToast("Kamondo Merdivenleri'nde hatıra fotoğrafı çektin! (+20 İlham, +6 İtibar)", "#C99A4E")
+            }
+            FerrySpotCategory.LANDMARK -> {
+                viewModelScope.launch {
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "money" to (profile.money - cost).coerceAtLeast(0L),
+                            "inspiration" to (profile.inspiration + if (secondary) 24 else 32).coerceAtMost(100),
+                            "reputation" to (profile.reputation + if (secondary) 6 else 10),
+                            "funNeed" to (profile.funNeed + 20).coerceAtMost(100)
+                        )
+                    )
+                }
+                VehicleAudioPlayer.playSeagullCry()
+                showToast("${spot.title}: Harika İstanbul manzarası! (+İlham, +İtibar)", "#2F6E7E")
+            }
+        }
+    }
+
+    fun travelToDistrictFromMiniMap(route: FerryRoute) {
+        _showExpandedMiniMap.value = false
+        if (_dockedFerryRoute.value == route) return
+        boardFerry(route)
+    }
+
+    fun walkToModaVenueFromMiniMap(venue: DistrictVenue) {
+        _showExpandedMiniMap.value = false
+        if (_dockedFerryRoute.value != null) {
+            _dockedFerryRoute.value = null
+            _playerX.value = 0f
+            _playerZ.value = 8.5f
+        }
+        walkToVenueAndUse(venue)
     }
 
     private fun clearTourState() {

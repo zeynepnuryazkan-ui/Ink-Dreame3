@@ -5,8 +5,11 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.example.data.model.CameraMode
 import com.example.data.model.DistrictVenue
+import com.example.data.model.FerryDistrictSpot
 import com.example.data.model.FerryRoute
 import com.example.data.model.FerrySeatArea
+import com.example.data.model.ferryDistrictResidentsAt
+import com.example.data.model.ferrySpotsForRoute
 import com.example.data.model.HOME_GRID_COLS
 import com.example.data.model.HOME_GRID_ROWS
 import com.example.data.model.HOME_LOT_CENTER_X
@@ -103,6 +106,7 @@ sealed interface RayPickResult {
     data class PickedVehicle(val vehicle: VehicleState) : RayPickResult
     data class PickedForeignSpot(val spot: ForeignPlazaSpot) : RayPickResult
     data class PickedFerrySpot(val spot: ForeignPlazaSpot) : RayPickResult
+    data class PickedFerryVenueSpot(val spot: FerryDistrictSpot) : RayPickResult
     data object PickedPool : RayPickResult
     data class PickedGround(val x: Float, val z: Float) : RayPickResult
 }
@@ -349,6 +353,44 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             )
         }
 
+        // 4c. Animated strolling locals in docked ferry districts (Karaköy, Beşiktaş, Üsküdar, Eminönü, Büyükada)
+        snap.dockedFerryRoute?.let { dockedRoute ->
+            for (res in ferryDistrictResidentsAt(dockedRoute, snap.timeSec)) {
+                val resAppear = SimAppearanceParams(
+                    skinTone = res.skinTone,
+                    hairStyle = res.hairStyle,
+                    hairColor = res.hairColor,
+                    eyeColor = "#3B2D22",
+                    outfitStyle = res.outfitStyle,
+                    outfitColor = res.outfitColor,
+                    glassesOn = false,
+                    bodyHeight = 0.98f,
+                    bodyBuild = 1.0f,
+                    shoulderWidth = 1.0f,
+                    faceRoundness = 1.0f,
+                    genderFrame = "ANDROGYNOUS",
+                    facialHair = "NONE"
+                )
+                simRenderer.drawSim(
+                    vpMatrix = vpMatrix,
+                    x = res.x,
+                    y = 0.08f,
+                    z = res.z,
+                    facingRad = res.facing,
+                    appearance = resAppear,
+                    walkPhase = snap.timeSec * 6.4f + res.x,
+                    isMoving = res.isMoving,
+                    isRunning = false,
+                    isSeated = false,
+                    isSleeping = false,
+                    isTalking = false,
+                    timeSec = snap.timeSec,
+                    plumbobColorHex = null,
+                    mood = SimMood.HAPPY
+                )
+            }
+        }
+
         // 5. Active Player Sim with anatomical customization + floating Plumbob
         // (Hidden inside car/taxi cabin; shown standing on upper deck when riding the ferry!)
         val inCarCabin = snap.activeVehicleKind == VehicleKind.CAR || snap.activeVehicleKind == VehicleKind.TAXI
@@ -477,63 +519,20 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 return RayPickResult.PickedForeignSpot(ForeignPlazaSpot.LANDMARK)
             }
         } else if (snap.dockedFerryRoute != null) {
-            when (snap.dockedFerryRoute) {
-                FerryRoute.USKUDAR -> {
-                    GlMath.rayIntersectBox(ray, -3.6f, 0f, 62.5f, 1.4f, 4.0f, 68.0f)?.let {
-                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.CAFE)
-                    }
-                    GlMath.rayIntersectBox(ray, 6.8f, 0f, 63.0f, 12.6f, 5.6f, 68.0f)?.let {
-                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.PUBLISHER)
-                    }
-                    GlMath.rayIntersectBox(ray, 3.2f, 0f, 43.8f, 8.8f, 5.0f, 50.0f)?.let {
-                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.LANDMARK)
-                    }
-                }
-                FerryRoute.EMINONU -> {
-                    GlMath.rayIntersectBox(ray, -41.0f, 0f, 62.2f, -35.4f, 4.5f, 68.0f)?.let {
-                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.CAFE)
-                    }
-                    GlMath.rayIntersectBox(ray, -28.8f, 0f, 62.5f, -22.8f, 5.0f, 68.0f)?.let {
-                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.PUBLISHER)
-                    }
-                    GlMath.rayIntersectBox(ray, -36.5f, 0f, 66.0f, -27.5f, 11.0f, 75.5f)?.let {
-                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.LANDMARK)
-                    }
-                }
-                FerryRoute.ADALAR -> {
-                    GlMath.rayIntersectBox(ray, 30.2f, 0f, 46.2f, 35.4f, 3.8f, 51.4f)?.let {
-                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.CAFE)
-                    }
-                    GlMath.rayIntersectBox(ray, 40.8f, 0f, 46.8f, 45.6f, 5.2f, 51.2f)?.let {
-                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.PUBLISHER)
-                    }
-                    GlMath.rayIntersectBox(ray, 35.2f, 0f, 45.0f, 40.8f, 4.8f, 53.5f)?.let {
-                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.LANDMARK)
-                    }
-                }
-                FerryRoute.KARAKOY -> {
-                    GlMath.rayIntersectBox(ray, -21.8f, 0f, 62.8f, -16.6f, 4.2f, 68.6f)?.let {
-                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.CAFE)
-                    }
-                    GlMath.rayIntersectBox(ray, -11.5f, 0f, 63.2f, -6.0f, 5.2f, 68.8f)?.let {
-                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.PUBLISHER)
-                    }
-                    GlMath.rayIntersectBox(ray, -16.5f, 0f, 60.5f, -11.5f, 4.5f, 66.0f)?.let {
-                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.LANDMARK)
-                    }
-                }
-                FerryRoute.BESIKTAS -> {
-                    GlMath.rayIntersectBox(ray, 10.2f, 0f, 62.8f, 15.4f, 4.2f, 68.6f)?.let {
-                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.CAFE)
-                    }
-                    GlMath.rayIntersectBox(ray, 20.6f, 0f, 63.2f, 26.2f, 5.6f, 68.8f)?.let {
-                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.PUBLISHER)
-                    }
-                    GlMath.rayIntersectBox(ray, 16.0f, 0f, 66.5f, 20.0f, 10.5f, 71.0f)?.let {
-                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.LANDMARK)
-                    }
+            var bestT = Float.MAX_VALUE
+            var bestSpot: FerryDistrictSpot? = null
+            for (spot in ferrySpotsForRoute(snap.dockedFerryRoute)) {
+                val hitT = GlMath.rayIntersectBox(
+                    ray,
+                    spot.x - spot.width * 0.52f, 0f, spot.z - spot.depth * 0.52f,
+                    spot.x + spot.width * 0.52f, (spot.height + 0.8f).coerceAtLeast(1.8f), spot.z + spot.depth * 0.52f
+                )
+                if (hitT != null && hitT < bestT) {
+                    bestT = hitT
+                    bestSpot = spot
                 }
             }
+            if (bestSpot != null) return RayPickResult.PickedFerryVenueSpot(bestSpot)
         } else {
             val furnHit = pickFurniture(ray, snap.furniture)
             if (furnHit != null) return RayPickResult.PickedFurniture(furnHit)

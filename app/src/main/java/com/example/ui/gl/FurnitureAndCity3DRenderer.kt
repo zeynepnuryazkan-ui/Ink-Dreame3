@@ -2,7 +2,11 @@ package com.example.ui.gl
 
 import android.opengl.GLES20
 import com.example.data.model.DistrictVenue
+import com.example.data.model.FerryDistrictSpot
+import com.example.data.model.FerryRoute
 import com.example.data.model.FerrySeatArea
+import com.example.data.model.FerrySpotCategory
+import com.example.data.model.ferrySpotsForRoute
 import com.example.data.model.FurnitureKind
 import com.example.data.model.HOME_GRID_COLS
 import com.example.data.model.HOME_GRID_ROWS
@@ -437,24 +441,15 @@ class FurnitureAndCity3DRenderer(
         val cafeAwningCol = floatArrayOf(0.76f, 0.28f, 0.22f, 1f)
         val pubSignCol = floatArrayOf(0.16f, 0.24f, 0.34f, 1f)
 
-        // 1. Distant opposite European & Asian mainland shore strip (z = 59..77)
+        // 1. Distant opposite European & Asian mainland shore strip (expanded inland to z = 87 for Karaköy & Galata)
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(0f, -0.1f, 68f, sx = 175f, sy = 0.6f, sz = 18f),
+            shader.buildModelMatrix(0f, -0.1f, 73f, sx = 175f, sy = 0.6f, sz = 28f),
             grassDarkCol, specular = 0.03f
         )
 
-        // 2. Karaköy Pier (-14, 59.5) — Walkable Galata Quay, Art Café & Bosphorus Kitap
-        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-14f, 0.02f, 65.5f, sx = 18f, sy = 0.32f, sz = 13f), sidewalkCol, specular = 0.08f)
-        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-14f, 0.25f, 59.5f, sx = 7.4f, sy = 0.4f, sz = 6.2f), woodDark, specular = 0.1f)
-        // Karaköy Art Café (-19.2, 65.5)
-        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-19.2f, 1.8f, 66.2f, sx = 4.6f, sy = 3.4f, sz = 4.2f), floatArrayOf(0.92f, 0.86f, 0.76f, 1f), specular = 0.14f)
-        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-19.2f, 2.2f, 63.6f, sx = 4.2f, sy = 0.16f, sz = 1.4f), cafeAwningCol, specular = 0.2f)
-        shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(-19.2f, 0.45f, 63.2f, sx = 0.75f, sy = 0.75f, sz = 0.75f), whiteMat)
-        // Bosphorus Kitap Pavilion (-8.8, 66.0)
-        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-8.8f, 2.2f, 66.2f, sx = 5.0f, sy = 4.2f, sz = 4.4f), floatArrayOf(0.84f, 0.78f, 0.68f, 1f), specular = 0.16f)
-        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-8.8f, 4.45f, 66.2f, sx = 5.4f, sy = 0.5f, sz = 4.8f), pubSignCol, specular = 0.25f)
-        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-8.8f, 3.6f, 63.9f, sx = 3.8f, sy = 0.4f, sz = 0.2f), goldMat, specular = 0.8f, emission = 0.28f)
+        // 2. Karaköy & Galata (-28..-0.2, 58.5..83.8) — Expanded 2-street walkable district!
+        drawExpandedKarakoyDistrict(vpMatrix, timeSec, warmLamp, stoneCol, stoneDark, pubSignCol)
 
         // 3. Beşiktaş Pier (18, 59.5) — Walkable Dolmabahçe Plaza, Clock Tower & Marmara Prestige
         shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(18f, 0.02f, 65.5f, sx = 18f, sy = 0.32f, sz = 13f), sidewalkCol, specular = 0.08f)
@@ -530,18 +525,190 @@ class FurnitureAndCity3DRenderer(
         shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(38f, 1.6f, 46.2f, sx = 3.8f, sy = 2.4f, sz = 2.2f), floatArrayOf(0.96f, 0.92f, 0.84f, 1f), specular = 0.2f)
         shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(38f, 3.0f, 46.2f, sx = 3.4f, sy = 1.1f, sz = 2.0f), floatArrayOf(0.28f, 0.55f, 0.65f, 1f), specular = 0.35f)
 
-        // 8. Coastal white lighthouse with gently pulsing warm beacon (x = -2.0, z = 62.0)
+        // 8. Coastal white breakwater lighthouse (shifted seaward so Karaköy promenade is unobstructed)
         shader.drawMesh(
             meshes.cylinder, vpMatrix,
-            shader.buildModelMatrix(-2f, 3.4f, 62f, sx = 1.6f, sy = 6.8f, sz = 1.6f),
+            shader.buildModelMatrix(-2.2f, 0.35f, 53.5f, sx = 3.2f, sy = 0.7f, sz = 3.2f),
+            stoneDark, specular = 0.06f
+        )
+        shader.drawMesh(
+            meshes.cylinder, vpMatrix,
+            shader.buildModelMatrix(-2.2f, 3.6f, 53.5f, sx = 1.4f, sy = 6.2f, sz = 1.4f),
             whiteMat, specular = 0.2f
         )
         val beaconPulse = 0.45f + abs(sin(timeSec * 1.8f)) * 0.5f
         shader.drawMesh(
             meshes.sphere, vpMatrix,
-            shader.buildModelMatrix(-2f, 7.2f, 62f, sx = 0.9f, sy = 0.9f, sz = 0.9f),
+            shader.buildModelMatrix(-2.2f, 7.1f, 53.5f, sx = 0.85f, sy = 0.85f, sz = 0.85f),
             roadLineCol, specular = 0.8f, emission = beaconPulse
         )
+    }
+
+    private fun drawExpandedKarakoyDistrict(
+        vpMatrix: FloatArray,
+        timeSec: Float,
+        warmLamp: FloatArray,
+        stoneCol: FloatArray,
+        stoneDark: FloatArray,
+        pubSignCol: FloatArray
+    ) {
+        val cobbleBase = floatArrayOf(0.71f, 0.68f, 0.62f, 1f)
+        val cobbleAlt = floatArrayOf(0.62f, 0.59f, 0.54f, 1f)
+        val lampPost = floatArrayOf(0.18f, 0.20f, 0.23f, 1f)
+        val accentGlass = floatArrayOf(0.64f, 0.82f, 0.90f, 0.85f)
+
+        // Expanded Karaköy walkable cobblestone ground (-28.5..0.5, z = 59.0..84.8)
+        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-14.0f, 0.02f, 71.8f, sx = 29.0f, sy = 0.30f, sz = 25.8f), sidewalkCol, specular = 0.06f)
+        // Lower waterfront promenade strip
+        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-14.0f, 0.05f, 61.5f, sx = 28.0f, sy = 0.30f, sz = 4.6f), cobbleBase, specular = 0.08f)
+        // Central north-south avenue from pier up toward Kamondo & Galata
+        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-14.0f, 0.06f, 71.2f, sx = 6.2f, sy = 0.30f, sz = 18.8f), cobbleAlt, specular = 0.07f)
+        // Upper Galata Boulevard spanning Baklavacı -> Gallery -> Galata -> Sahaf -> Plakçı
+        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-14.0f, 0.05f, 73.2f, sx = 27.6f, sy = 0.30f, sz = 4.4f), cobbleBase, specular = 0.08f)
+        // Ferry wooden pier deck
+        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-14.0f, 0.25f, 59.5f, sx = 7.6f, sy = 0.4f, sz = 6.2f), woodDark, specular = 0.1f)
+
+        // Street lamp posts along waterfront promenade & upper boulevard
+        val lamps = listOf(
+            -24.0f to 60.4f, -17.2f to 60.4f, -10.8f to 60.4f, -4.0f to 60.4f,
+            -22.5f to 73.8f, -16.8f to 73.8f, -11.2f to 73.8f, -5.5f to 73.8f
+        )
+        for ((lx, lz) in lamps) {
+            shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(lx, 1.45f, lz, sx = 0.10f, sy = 2.7f, sz = 0.10f), lampPost, specular = 0.4f)
+            val glow = 0.45f + abs(sin(timeSec * 1.4f + lx)) * 0.25f
+            shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(lx, 2.88f, lz, sx = 0.28f, sy = 0.28f, sz = 0.28f), warmLamp, specular = 0.7f, emission = glow)
+        }
+
+        // Plane trees on plaza edges (kept clear of door lanes!)
+        drawTree(vpMatrix, -25.8f, 65.8f, isPalm = false, sway = sin(timeSec * 1.1f) * 1.8f)
+        drawTree(vpMatrix, -2.4f, 65.8f, isPalm = true, sway = sin(timeSec * 1.2f + 1.4f) * 2.0f)
+        drawTree(vpMatrix, -16.8f, 80.5f, isPalm = false, sway = sin(timeSec * 1.0f + 2.2f) * 1.6f)
+        drawTree(vpMatrix, -11.2f, 80.5f, isPalm = false, sway = sin(timeSec * 1.0f + 3.0f) * 1.6f)
+
+        // Render every Karaköy venue from the single source of truth FERRY_DISTRICT_SPOTS
+        for (spot in ferrySpotsForRoute(FerryRoute.KARAKOY)) {
+            drawKarakoyVenue3D(vpMatrix, spot, stoneCol, stoneDark, pubSignCol, accentGlass, warmLamp, timeSec)
+        }
+    }
+
+    private fun drawKarakoyVenue3D(
+        vpMatrix: FloatArray,
+        spot: FerryDistrictSpot,
+        stoneCol: FloatArray,
+        stoneDark: FloatArray,
+        pubSignCol: FloatArray,
+        glassCol: FloatArray,
+        warmLamp: FloatArray,
+        timeSec: Float
+    ) {
+        val wallCol = parseGlHex(spot.wallHex, whiteMat)
+        val roofCol = parseGlHex(spot.roofHex, pubSignCol)
+        val awningCol = spot.awningHex?.let { parseGlHex(it, goldMat) }
+
+        when (spot.category) {
+            FerrySpotCategory.STEPS -> {
+                // Iconic walkable Kamondo Steps (low curved stepped terraces + ornate brass side rails)
+                for (i in 0 until 5) {
+                    val szPos = spot.z - 1.5f + i * 0.72f
+                    val sy = 0.08f + i * 0.03f
+                    val curveX = sin(i * 0.8f) * 0.22f
+                    shader.drawMesh(
+                        meshes.cube, vpMatrix,
+                        shader.buildModelMatrix(spot.x + curveX, sy * 0.5f + 0.06f, szPos, sx = spot.width - i * 0.08f, sy = sy, sz = 0.66f),
+                        if (i % 2 == 0) stoneCol else wallCol, specular = 0.14f
+                    )
+                }
+                for (side in floatArrayOf(-1f, 1f)) {
+                    shader.drawMesh(
+                        meshes.cube, vpMatrix,
+                        shader.buildModelMatrix(spot.x + side * (spot.width * 0.5f + 0.06f), 0.52f, spot.z, sx = 0.16f, sy = 0.62f, sz = spot.depth),
+                        stoneDark, specular = 0.18f
+                    )
+                }
+            }
+
+            FerrySpotCategory.LANDMARK -> {
+                // Iconic Galata Kulesi Terası (cylindrical stone tower + balcony + conical roof + lantern beacon)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(spot.x, 0.35f, spot.z, sx = 3.9f, sy = 0.65f, sz = 3.9f), stoneDark, specular = 0.12f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(spot.x, 3.6f, spot.z, sx = 2.6f, sy = 6.5f, sz = 2.6f), wallCol, specular = 0.18f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(spot.x, 6.9f, spot.z, sx = 3.1f, sy = 0.24f, sz = 3.1f), stoneDark, specular = 0.28f)
+                shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(spot.x, 8.3f, spot.z, sx = 2.7f, sy = 2.8f, sz = 2.7f), roofCol, specular = 0.36f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(spot.x, 9.9f, spot.z, sx = 0.14f, sy = 0.8f, sz = 0.14f), goldMat, specular = 0.8f)
+                val pulse = 0.5f + abs(sin(timeSec * 1.9f)) * 0.4f
+                shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(spot.x, 7.3f, spot.z, sx = 0.46f, sy = 0.46f, sz = 0.46f), warmLamp, specular = 0.8f, emission = pulse)
+            }
+
+            else -> {
+                // Building main block
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(spot.x, spot.height * 0.5f + 0.08f, spot.z, sx = spot.width, sy = spot.height, sz = spot.depth),
+                    wallCol, specular = 0.15f
+                )
+                // Roof parapet / cornice
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(spot.x, spot.height + 0.28f, spot.z, sx = spot.width + 0.32f, sy = 0.44f, sz = spot.depth + 0.32f),
+                    roofCol, specular = 0.22f
+                )
+                // Front facade faces -Z (toward the waterfront / upper boulevard)
+                val frontZ = spot.z - spot.depth * 0.5f - 0.04f
+                // Warm lit entrance door + glass windows
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(spot.x, 1.05f, frontZ, sx = 1.05f, sy = 1.9f, sz = 0.16f),
+                    woodDark, specular = 0.2f
+                )
+                for (side in floatArrayOf(-1f, 1f)) {
+                    shader.drawMesh(
+                        meshes.cube, vpMatrix,
+                        shader.buildModelMatrix(spot.x + side * (spot.width * 0.29f), 1.55f, frontZ, sx = 0.92f, sy = 1.15f, sz = 0.12f),
+                        glassCol, specular = 0.65f, emission = 0.18f
+                    )
+                }
+                // Awning & glowing brass sign
+                if (awningCol != null) {
+                    shader.drawMesh(
+                        meshes.cube, vpMatrix,
+                        shader.buildModelMatrix(spot.x, 2.38f, frontZ - 0.58f, sx = spot.width * 0.9f, sy = 0.16f, sz = 1.2f),
+                        awningCol, specular = 0.22f
+                    )
+                }
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(spot.x, spot.height - 0.42f, frontZ - 0.08f, sx = spot.width * 0.78f, sy = 0.36f, sz = 0.18f),
+                    goldMat, specular = 0.78f, emission = 0.25f
+                )
+                // Outdoor sidewalk table for cafe/bakery
+                if (spot.category == FerrySpotCategory.CAFE || spot.category == FerrySpotCategory.BAKERY) {
+                    shader.drawMesh(
+                        meshes.cylinder, vpMatrix,
+                        shader.buildModelMatrix(spot.x + 1.25f, 0.46f, frontZ - 1.15f, sx = 0.62f, sy = 0.72f, sz = 0.62f),
+                        whiteMat, specular = 0.2f
+                    )
+                    shader.drawMesh(
+                        meshes.cylinder, vpMatrix,
+                        shader.buildModelMatrix(spot.x - 1.25f, 0.46f, frontZ - 1.15f, sx = 0.62f, sy = 0.72f, sz = 0.62f),
+                        whiteMat, specular = 0.2f
+                    )
+                }
+            }
+        }
+    }
+
+    private fun parseGlHex(hex: String, fallback: FloatArray): FloatArray {
+        val clean = hex.removePrefix("#")
+        return try {
+            val rgb = clean.toLong(16)
+            floatArrayOf(
+                ((rgb shr 16) and 0xFF) / 255f,
+                ((rgb shr 8) and 0xFF) / 255f,
+                (rgb and 0xFF) / 255f,
+                1f
+            )
+        } catch (_: Exception) {
+            fallback
+        }
     }
 
     private fun drawSeagulls(vpMatrix: FloatArray, cx: Float, cz: Float, timeSec: Float) {
