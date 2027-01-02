@@ -66,7 +66,17 @@ data class SimAppearanceParams(
     val piercingStyle: String = PiercingStyle.NONE.name,
     val necklaceStyle: String = NecklaceStyle.NONE.name,
     val earringStyle: String = EarringStyle.NONE.name,
-    val ringAccessory: String = RingAccessory.NONE.name
+    val ringAccessory: String = RingAccessory.NONE.name,
+    // Studio Polish & Extra Details
+    val glassesStyle: String = com.example.data.model.GlassesStyle.NONE.name,
+    val glassesColor: String = "#C99A4E",
+    val shoeColor: String = "#1F2024",
+    val bagColor: String = "#5C3B28",
+    val hairHighlightColor: String = "",
+    val eyebrowColor: String = "",
+    val lipGloss: Boolean = true,
+    val eyelinerOn: Boolean = false,
+    val blushOn: Boolean = false
 ) {
     fun toJsonString(): String {
         val obj = JSONObject()
@@ -109,6 +119,15 @@ data class SimAppearanceParams(
         obj.put("necklaceStyle", necklaceStyle)
         obj.put("earringStyle", earringStyle)
         obj.put("ringAccessory", ringAccessory)
+        obj.put("glassesStyle", glassesStyle)
+        obj.put("glassesColor", glassesColor)
+        obj.put("shoeColor", shoeColor)
+        obj.put("bagColor", bagColor)
+        obj.put("hairHighlightColor", hairHighlightColor)
+        obj.put("eyebrowColor", eyebrowColor)
+        obj.put("lipGloss", lipGloss)
+        obj.put("eyelinerOn", eyelinerOn)
+        obj.put("blushOn", blushOn)
         return obj.toString()
     }
 }
@@ -163,7 +182,8 @@ class Sim3DRenderer(
         isBathing: Boolean = false,
         carryingShoppingBag: Boolean = false,
         shoppingBagHex: String = "#D49B54",
-        apronColorHex: String? = null
+        apronColorHex: String? = null,
+        expressionPreview: com.example.data.model.StudioExpressionPreview = com.example.data.model.StudioExpressionPreview.NEUTRAL
     ) {
         val skin = GlMath.parseHexToRgba(appearance.skinTone, 1f, 0xFFF6DFD2.toInt())
         val skinShadow = GlMath.shadeRgba(skin, 0.89f)
@@ -324,8 +344,9 @@ class Sim3DRenderer(
         val anklePitchR = if (!isSeated && isActiveWalk) (-legSwingR * 0.28f).coerceIn(-16f, 16f) else 0f
 
         val footShoeCol = if (isSleeping || isBathing) skin else null
-        drawLeg(vpMatrix, -hipSpacing, legSwingL, kneeBendL, anklePitchL, thighLen, shinLen, build, bottomCol, bottomEnum, shoeEnum, skin, footShoeCol)
-        drawLeg(vpMatrix, hipSpacing, legSwingR, kneeBendR, anklePitchR, thighLen, shinLen, build, bottomCol, bottomEnum, shoeEnum, skin, footShoeCol)
+        val customShoeCol = GlMath.parseHexToRgba(appearance.shoeColor, 1f, 0xFF1F2024.toInt())
+        drawLeg(vpMatrix, -hipSpacing, legSwingL, kneeBendL, anklePitchL, thighLen, shinLen, build, bottomCol, bottomEnum, shoeEnum, skin, footShoeCol, customShoeCol)
+        drawLeg(vpMatrix, hipSpacing, legSwingR, kneeBendR, anklePitchR, thighLen, shinLen, build, bottomCol, bottomEnum, shoeEnum, skin, footShoeCol, customShoeCol)
 
         // Optional Pleated Skirt / Dress skirt draping from pelvis
         if (showSkirt) {
@@ -429,7 +450,8 @@ class Sim3DRenderer(
         drawNecklace(vpMatrix, neckEnum, chestD, breath, build)
 
         // Bag Accessory (Crossbody strap + pouch or Tote bag)
-        drawBagAccessory(vpMatrix, bagEnum, chestW, chestD, hipW, outerDark, breath, motionSway)
+        val customBagCol = GlMath.parseHexToRgba(appearance.bagColor, 1f, 0xFF5C3B28.toInt())
+        drawBagAccessory(vpMatrix, bagEnum, chestW, chestD, hipW, customBagCol, breath, motionSway)
 
         // --- ARMS & SCULPTED HANDS WITH FINGERS + RINGS ---
         val shoulderX = chestW * 0.465f
@@ -512,7 +534,8 @@ class Sim3DRenderer(
             else -> sin(timeSec * 0.7f) * 2.6f
         }
         val headCounterPitch = -torsoTilt * 0.55f + headNodX
-        Matrix.translateM(headMat, 0, neckMat, 0, 0f, 0.184f, 0.010f)
+        // Seat head slightly lower onto neck so adult proportions feel grounded and natural
+        Matrix.translateM(headMat, 0, neckMat, 0, 0f, 0.166f, 0.008f)
         Matrix.rotateM(headMat, 0, headTurnY, 0f, 1f, 0f)
         Matrix.rotateM(headMat, 0, headCounterPitch, 1f, 0f, 0f)
 
@@ -533,7 +556,8 @@ class Sim3DRenderer(
             walkPhase = walkPhase,
             timeSec = timeSec,
             mood = mood,
-            motionSway = motionSway
+            motionSway = motionSway,
+            expressionPreview = expressionPreview
         )
 
         // Subtle floating translucent steam puffs around Sim when showering / bathing
@@ -726,7 +750,7 @@ class Sim3DRenderer(
                 Matrix.translateM(partMat, 0, hipW * 0.56f, -0.02f, 0.03f)
                 Matrix.rotateM(partMat, 0, motionSway * 1.2f, 1f, 0f, 0f)
                 Matrix.scaleM(partMat, 0, 0.09f, 0.16f, 0.17f)
-                shader.drawMesh(meshes.crossbodyBag, vpMatrix, partMat, brownBootCol, specular = 0.26f)
+                shader.drawMesh(meshes.crossbodyBag, vpMatrix, partMat, strapCol, specular = 0.26f)
             }
             BagStyle.TOTE -> {
                 copyMat(partMat, spineMat)
@@ -751,7 +775,8 @@ class Sim3DRenderer(
         bottomStyle: BottomStyle,
         shoeStyle: ShoeStyle,
         skin: FloatArray,
-        barefootOverrideCol: FloatArray? = null
+        barefootOverrideCol: FloatArray? = null,
+        customShoeCol: FloatArray = darkShoeCol
     ) {
         val isWidePant = bottomStyle == BottomStyle.WIDE_JEANS
         val isSkirt = bottomStyle == BottomStyle.MINI_SKIRT || bottomStyle == BottomStyle.MIDI_SKIRT
@@ -795,12 +820,7 @@ class Sim3DRenderer(
         Matrix.rotateM(endJointMat, 0, anklePitchDeg, 1f, 0f, 0f)
 
         // Footwear (barefoot when sleeping or bathing)
-        val shoeUpper = barefootOverrideCol ?: when (shoeStyle) {
-            ShoeStyle.PLATFORM_SNEAKER -> darkShoeCol
-            ShoeStyle.SNEAKER -> whiteCol
-            ShoeStyle.BOOTS -> brownBootCol
-            ShoeStyle.LOAFER -> darkShoeCol
-        }
+        val shoeUpper = barefootOverrideCol ?: customShoeCol
         val shoeH = if (barefootOverrideCol != null) 0.056f else if (shoeStyle == ShoeStyle.BOOTS) 0.12f else 0.068f
         if (barefootOverrideCol == null && shoeStyle == ShoeStyle.BOOTS) {
             copyMat(partMat, endJointMat)
@@ -933,8 +953,7 @@ class Sim3DRenderer(
             for (fx in floatArrayOf(-0.008f, 0.008f)) {
                 copyMat(partMat, endJointMat)
                 Matrix.translateM(partMat, 0, fx * build, -0.080f, 0.008f)
-                Matrix.rotateM(partMat, 0, 90f, 1f, 0f, 0f)
-                Matrix.scaleM(partMat, 0, 0.011f * build, 0.011f * build, 0.006f)
+                Matrix.scaleM(partMat, 0, 0.011f * build, 0.006f, 0.011f * build)
                 shader.drawMesh(meshes.ring, vpMatrix, partMat, rCol, specular = 0.94f)
             }
         }

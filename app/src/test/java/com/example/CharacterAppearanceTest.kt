@@ -11,10 +11,12 @@ import com.example.data.model.BottomStyle
 import com.example.data.model.EyeShape
 import com.example.data.model.EyebrowShape
 import com.example.data.model.GenderIdentity
+import com.example.data.model.GlassesStyle
 import com.example.data.model.JawShape
 import com.example.data.model.LipShape
 import com.example.data.model.NecklaceStyle
 import com.example.data.model.NoseShape
+import com.example.data.model.OutfitPresetSlot
 import com.example.data.model.PiercingStyle
 import com.example.data.model.PlayerPresence
 import com.example.data.model.PlayerProfile
@@ -23,8 +25,10 @@ import com.example.data.model.ShoeStyle
 import com.example.data.model.SkinDetail
 import com.example.data.model.TopStyle
 import com.example.data.model.appearanceFromJson
+import com.example.data.model.applyOutfitPreset
 import com.example.data.model.buildPresetAppearances
 import com.example.data.model.buildReferenceFashionIconAppearance
+import com.example.data.model.randomizeAppearance
 import com.example.data.model.toAppearanceParams
 import com.example.ui.gl.MeshLibrary
 import com.example.ui.gl.SimAppearanceParams
@@ -193,5 +197,52 @@ class CharacterAppearanceTest {
         } finally {
             db.close()
         }
+    }
+
+    @Test
+    fun `studio upgrades serialize cleanly and presets plus randomize stay valid`() {
+        val base = buildReferenceFashionIconAppearance().copy(
+            glassesOn = true,
+            glassesStyle = GlassesStyle.CAT_EYE.name,
+            glassesColor = "#7C2E35",
+            shoeColor = "#F0ECE6",
+            bagStyle = BagStyle.CROSSBODY.name,
+            bagColor = "#C99A4E",
+            hairHighlightColor = "#D6A96E",
+            eyebrowColor = "#2C201C",
+            lipGloss = true,
+            eyelinerOn = true,
+            blushOn = true
+        )
+        val json = base.toJsonString()
+        assertTrue("Expected compact appearance JSON <= 2500 chars, was ${json.length}", json.length <= 2500)
+
+        val decoded = appearanceFromJson(json)
+        assertEquals(GlassesStyle.CAT_EYE.name, decoded.glassesStyle)
+        assertEquals("#7C2E35", decoded.glassesColor)
+        assertEquals("#F0ECE6", decoded.shoeColor)
+        assertEquals("#C99A4E", decoded.bagColor)
+        assertEquals("#D6A96E", decoded.hairHighlightColor)
+        assertEquals("#2C201C", decoded.eyebrowColor)
+        assertTrue(decoded.lipGloss)
+        assertTrue(decoded.eyelinerOn)
+        assertTrue(decoded.blushOn)
+
+        for (slot in OutfitPresetSlot.entries) {
+            val styled = applyOutfitPreset(base, slot)
+            assertTrue(styled.topStyle.isNotBlank())
+            assertTrue(styled.bottomStyle.isNotBlank())
+            assertTrue(styled.shoeStyle.isNotBlank())
+            assertTrue(styled.shoeColor.startsWith("#"))
+        }
+
+        val randFem = randomizeAppearance(base, seed = 42)
+        assertEquals("NONE", randFem.facialHair)
+        assertTrue(randFem.toJsonString().length <= 2500)
+
+        val mascBase = base.copy(genderFrame = BodyFrame.MASCULINE.name)
+        val randMasc = randomizeAppearance(mascBase, seed = 99)
+        assertTrue(randMasc.facialHair in setOf("NONE", "STUBBLE", "BEARD", "MUSTACHE", "GOATEE"))
+        assertTrue(randMasc.toJsonString().length <= 2500)
     }
 }

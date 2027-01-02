@@ -138,6 +138,36 @@ enum class RingAccessory(val label: String) {
     GOLD_RINGS("Altın Yüzükler")
 }
 
+enum class GlassesStyle(val label: String) {
+    NONE("Yok"),
+    ROUND_BRASS("Yuvarlak"),
+    RECT_FRAME("Kalın Çerçeve"),
+    SUNGLASSES("Güneş Gözlüğü"),
+    CAT_EYE("Kedi Gözü")
+}
+
+enum class StudioLightingMode(val label: String) {
+    STUDIO("Stüdyo"),
+    MORNING("Güneşli"),
+    GOLDEN("Altın Saat"),
+    NIGHT("Gece")
+}
+
+enum class StudioExpressionPreview(val label: String) {
+    NEUTRAL("Doğal"),
+    SMILE("Gülümse"),
+    SERIOUS("Ciddi"),
+    SURPRISED("Şaşkın")
+}
+
+enum class OutfitPresetSlot(val label: String) {
+    CASUAL("Günlük"),
+    WORK("İş / Ofis"),
+    HOME("Ev / Rahat"),
+    PARTY("Gece / Davet"),
+    SPORT("Spor")
+}
+
 enum class StudioPoseAnimation(val label: String) {
     IDLE("Duruş"),
     WALK("Yürüme"),
@@ -151,13 +181,15 @@ enum class StudioCameraPreset(
     val yawDeg: Float,
     val pitchDeg: Float,
     val zoom: Float,
-    val focusHead: Boolean
+    val focusHead: Boolean,
+    val focusFeet: Boolean = false
 ) {
-    FRONT("Ön", 0f, 6f, 1.0f, false),
-    BACK("Arka", 180f, 6f, 1.0f, false),
-    SIDE("Yan", 76f, 5f, 1.0f, false),
-    FACE("Yüz", 8f, 4f, 2.25f, true),
-    FULL_BODY("Tam Boy", 18f, 8f, 0.92f, false)
+    FRONT("Ön", 0f, 6f, 1.0f, false, false),
+    BACK("Arka", 180f, 6f, 1.0f, false, false),
+    SIDE("Yan", 76f, 5f, 1.0f, false, false),
+    FACE("Yüz", 6f, 4f, 2.35f, true, false),
+    SHOES("Ayakkabı", 24f, -4f, 1.95f, false, true),
+    FULL_BODY("Tam Boy", 16f, 8f, 0.96f, false, false)
 }
 
 // Expanded Realistic Palettes
@@ -208,6 +240,141 @@ val LIP_COLORS = listOf(
     "#6B2C3B", // Koyu erik
     "#D6948A"  // Duru pembe
 )
+
+val HAIR_HIGHLIGHT_COLORS = listOf(
+    "",        // Tek ton (yok)
+    "#D6A96E", // Bal röfle
+    "#A65D41", // Bakır ışıltı
+    "#E4DAC7", // Platin ombre
+    "#8E3A54", // Bordo uçlar
+    "#4B7394", // Gece mavisi uçlar
+    "#A8ABB2"  // Gümüş geçiş
+)
+
+val ACCESSORY_COLORS = listOf(
+    "#1F2024", // Siyah
+    "#C99A4E", // Pirinç / Altın
+    "#8D949E", // Gümüş
+    "#5C3B28", // Kestane deri
+    "#F0ECE6", // Krem / Beyaz
+    "#7C2E35", // Bordo
+    "#2F5568", // Lacivert teal
+    "#4E6352"  // Adaçayı yeşili
+)
+
+fun applyOutfitPreset(
+    base: com.example.ui.gl.SimAppearanceParams,
+    slot: OutfitPresetSlot
+): com.example.ui.gl.SimAppearanceParams = when (slot) {
+    OutfitPresetSlot.CASUAL -> base.copy(
+        topStyle = TopStyle.CARDIGAN_LAYER.name,
+        outfitStyle = TopStyle.CARDIGAN_LAYER.legacyOutfit,
+        outfitColor = "#3B4A3F",
+        topColor = "#EFE9DF",
+        bottomStyle = BottomStyle.WIDE_JEANS.name,
+        bottomColor = "#2A3648",
+        shoeStyle = ShoeStyle.PLATFORM_SNEAKER.name,
+        shoeColor = "#1F2024",
+        bagStyle = BagStyle.CROSSBODY.name,
+        bagColor = "#5C3B28"
+    )
+    OutfitPresetSlot.WORK -> base.copy(
+        topStyle = TopStyle.BLAZER.name,
+        outfitStyle = TopStyle.BLAZER.legacyOutfit,
+        outfitColor = "#223041",
+        topColor = "#F4F0E8",
+        bottomStyle = BottomStyle.TROUSERS.name,
+        bottomColor = "#1E252E",
+        shoeStyle = ShoeStyle.LOAFER.name,
+        shoeColor = "#3D2A20",
+        bagStyle = BagStyle.TOTE.name,
+        bagColor = "#3D2A20"
+    )
+    OutfitPresetSlot.HOME -> base.copy(
+        topStyle = TopStyle.SWEATER.name,
+        outfitStyle = TopStyle.SWEATER.legacyOutfit,
+        outfitColor = "#C9B9A6",
+        topColor = "#EFE9DF",
+        bottomStyle = BottomStyle.JOGGERS.name,
+        bottomColor = "#5E6973",
+        shoeStyle = ShoeStyle.LOAFER.name,
+        shoeColor = "#8C7B6A",
+        bagStyle = BagStyle.NONE.name
+    )
+    OutfitPresetSlot.PARTY -> base.copy(
+        topStyle = if (base.genderFrame == "MASCULINE") TopStyle.BLAZER.name else TopStyle.DRESS_TOP.name,
+        outfitStyle = if (base.genderFrame == "MASCULINE") TopStyle.BLAZER.legacyOutfit else TopStyle.DRESS_TOP.legacyOutfit,
+        outfitColor = "#6A2334",
+        topColor = "#1A181D",
+        bottomStyle = if (base.genderFrame == "MASCULINE") BottomStyle.TROUSERS.name else BottomStyle.MINI_SKIRT.name,
+        bottomColor = "#1A181D",
+        shoeStyle = ShoeStyle.BOOTS.name,
+        shoeColor = "#1C1B1E",
+        bagStyle = BagStyle.CROSSBODY.name,
+        bagColor = "#C99A4E"
+    )
+    OutfitPresetSlot.SPORT -> base.copy(
+        topStyle = TopStyle.SPORT_TOP.name,
+        outfitStyle = TopStyle.SPORT_TOP.legacyOutfit,
+        outfitColor = "#2E6F7E",
+        topColor = "#EBF2F4",
+        bottomStyle = BottomStyle.JOGGERS.name,
+        bottomColor = "#272D35",
+        shoeStyle = ShoeStyle.SNEAKER.name,
+        shoeColor = "#F0ECE6",
+        bagStyle = BagStyle.NONE.name
+    )
+}
+
+fun randomizeAppearance(
+    base: com.example.ui.gl.SimAppearanceParams,
+    seed: Int
+): com.example.ui.gl.SimAppearanceParams {
+    val r = kotlin.random.Random(seed)
+    val hairStyles = if (base.genderFrame == "MASCULINE") {
+        listOf("SHORT", "CURLY", "WAVY", "SLICK", "PONYTAIL")
+    } else {
+        listOf("WAVY", "LONG", "STRAIGHT", "BANGS", "BUN", "PONYTAIL", "BRAIDS")
+    }
+    val chosenHair = EXTENDED_HAIR_COLORS[r.nextInt(EXTENDED_HAIR_COLORS.size)]
+    val chosenTop = TopStyle.entries[r.nextInt(TopStyle.entries.size)]
+    val chosenGlasses = GlassesStyle.entries[r.nextInt(GlassesStyle.entries.size)]
+    val useHighlight = r.nextInt(4) == 0
+    return base.copy(
+        skinTone = EXTENDED_SKIN_TONES[r.nextInt(EXTENDED_SKIN_TONES.size)],
+        hairStyle = hairStyles[r.nextInt(hairStyles.size)],
+        hairColor = chosenHair,
+        eyebrowColor = "",
+        hairHighlightColor = if (useHighlight) HAIR_HIGHLIGHT_COLORS[r.nextInt(1, HAIR_HIGHLIGHT_COLORS.size)] else "",
+        eyeColor = EXTENDED_EYE_COLORS[r.nextInt(EXTENDED_EYE_COLORS.size)],
+        eyeShape = EyeShape.entries[r.nextInt(EyeShape.entries.size)].name,
+        eyebrowShape = EyebrowShape.entries[r.nextInt(EyebrowShape.entries.size)].name,
+        noseShape = NoseShape.entries[r.nextInt(NoseShape.entries.size)].name,
+        lipShape = LipShape.entries[r.nextInt(LipShape.entries.size)].name,
+        lipColor = LIP_COLORS[r.nextInt(LIP_COLORS.size)],
+        jawShape = JawShape.entries[r.nextInt(JawShape.entries.size)].name,
+        skinDetail = SkinDetail.entries[r.nextInt(SkinDetail.entries.size)].name,
+        hairLength = HairLength.entries[r.nextInt(HairLength.entries.size)].name,
+        hairTexture = HairTexture.entries[r.nextInt(HairTexture.entries.size)].name,
+        topStyle = chosenTop.name,
+        outfitStyle = chosenTop.legacyOutfit,
+        outfitColor = EXTENDED_OUTFIT_COLORS[r.nextInt(EXTENDED_OUTFIT_COLORS.size)],
+        topColor = EXTENDED_OUTFIT_COLORS[r.nextInt(EXTENDED_OUTFIT_COLORS.size)],
+        bottomStyle = BottomStyle.entries[r.nextInt(BottomStyle.entries.size)].name,
+        bottomColor = EXTENDED_OUTFIT_COLORS[r.nextInt(EXTENDED_OUTFIT_COLORS.size)],
+        shoeStyle = ShoeStyle.entries[r.nextInt(ShoeStyle.entries.size)].name,
+        shoeColor = ACCESSORY_COLORS[r.nextInt(ACCESSORY_COLORS.size)],
+        bagStyle = BagStyle.entries[r.nextInt(BagStyle.entries.size)].name,
+        bagColor = ACCESSORY_COLORS[r.nextInt(ACCESSORY_COLORS.size)],
+        glassesOn = chosenGlasses != GlassesStyle.NONE,
+        glassesStyle = chosenGlasses.name,
+        glassesColor = ACCESSORY_COLORS[r.nextInt(ACCESSORY_COLORS.size)],
+        blushOn = base.genderFrame == "FEMININE" && r.nextBoolean(),
+        eyelinerOn = base.genderFrame == "FEMININE" && r.nextBoolean(),
+        lipGloss = r.nextBoolean(),
+        facialHair = if (base.genderFrame == "MASCULINE") FACIAL_HAIR_STYLES.map { it.second }[r.nextInt(FACIAL_HAIR_STYLES.size)] else "NONE"
+    )
+}
 
 val EXTENDED_OUTFIT_COLORS = listOf(
     "#3B3E31", // Zeytin yeşili triko (referans)
@@ -610,7 +777,16 @@ fun appearanceFromJson(json: String?, fallback: com.example.ui.gl.SimAppearanceP
             piercingStyle = s("piercingStyle", fallback.piercingStyle),
             necklaceStyle = s("necklaceStyle", fallback.necklaceStyle),
             earringStyle = s("earringStyle", fallback.earringStyle),
-            ringAccessory = s("ringAccessory", fallback.ringAccessory)
+            ringAccessory = s("ringAccessory", fallback.ringAccessory),
+            glassesStyle = s("glassesStyle", fallback.glassesStyle),
+            glassesColor = s("glassesColor", fallback.glassesColor),
+            shoeColor = s("shoeColor", fallback.shoeColor),
+            bagColor = s("bagColor", fallback.bagColor),
+            hairHighlightColor = obj.optString("hairHighlightColor", fallback.hairHighlightColor),
+            eyebrowColor = obj.optString("eyebrowColor", fallback.eyebrowColor),
+            lipGloss = b("lipGloss", fallback.lipGloss),
+            eyelinerOn = b("eyelinerOn", fallback.eyelinerOn),
+            blushOn = b("blushOn", fallback.blushOn)
         )
     }.getOrDefault(fallback)
 }

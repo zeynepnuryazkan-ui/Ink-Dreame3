@@ -25,10 +25,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Mood
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Button
@@ -68,9 +74,12 @@ import com.example.data.model.SimAspiration
 import com.example.data.model.SimCareer
 import com.example.data.model.SimTrait
 import com.example.data.model.StudioCameraPreset
+import com.example.data.model.StudioExpressionPreview
+import com.example.data.model.StudioLightingMode
 import com.example.data.model.StudioPoseAnimation
 import com.example.data.model.buildPresetAppearances
 import com.example.data.model.buildReferenceFashionIconAppearance
+import com.example.data.model.randomizeAppearance
 import com.example.data.model.toAppearanceParams
 import com.example.ui.gl.CharacterCreatorGLView
 import com.example.ui.gl.SimAppearanceParams
@@ -188,6 +197,23 @@ fun CharacterCreatorScreen(
     var cameraPresetTick by remember { mutableIntStateOf(0) }
     var cameraZoom by remember { mutableFloatStateOf(1.0f) }
     var poseAnimation by remember { mutableStateOf(StudioPoseAnimation.IDLE) }
+    var lightingMode by remember { mutableStateOf(StudioLightingMode.STUDIO) }
+    var expressionPreview by remember { mutableStateOf(StudioExpressionPreview.NEUTRAL) }
+    var expandedPreview by remember { mutableStateOf(false) }
+    var undoStack by remember { mutableStateOf(emptyList<SimAppearanceParams>()) }
+    var randomSeed by remember { mutableIntStateOf(100) }
+
+    fun updateAppear(next: SimAppearanceParams) {
+        if (next == appear) return
+        undoStack = (undoStack + appear).takeLast(16)
+        appear = next
+    }
+
+    fun focusShoesCamera() {
+        cameraPreset = StudioCameraPreset.SHOES
+        cameraZoom = StudioCameraPreset.SHOES.zoom
+        cameraPresetTick++
+    }
 
     fun buildResultProfile(): PlayerProfile {
         val base = editingProfile ?: PlayerProfile(
@@ -245,10 +271,14 @@ fun CharacterCreatorScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Real OpenGL ES 3D Sims 4 Character Studio Viewport (360° orbit + pitch + pinch zoom + animations)
+        val isNightBackdrop = lightingMode == StudioLightingMode.NIGHT
+        val headerTextColor = if (isNightBackdrop) ParchmentLight else InkNavy
+        val headerSubColor = if (isNightBackdrop) ParchmentLight.copy(alpha = 0.78f) else InkNavy.copy(alpha = 0.78f)
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(310.dp)
+                .height(if (expandedPreview) 410.dp else 320.dp)
         ) {
             CharacterCreatorGLView(
                 appearance = appear,
@@ -256,6 +286,8 @@ fun CharacterCreatorScreen(
                 cameraPresetTick = cameraPresetTick,
                 cameraZoom = cameraZoom,
                 poseAnimation = poseAnimation,
+                lightingMode = lightingMode,
+                expressionPreview = expressionPreview,
                 onZoomChanged = { cameraZoom = it },
                 modifier = Modifier.fillMaxSize()
             )
@@ -290,12 +322,12 @@ fun CharacterCreatorScreen(
                         text = if (isEditMode) "3D Karakter Stüdyosu" else "3D Sim Stüdyosu",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = InkNavy
+                        color = headerTextColor
                     )
                     Text(
                         text = "Sürükle: 360° • İki parmak: Yakınlaştır",
                         style = MaterialTheme.typography.labelSmall,
-                        color = InkNavy.copy(alpha = 0.78f)
+                        color = headerSubColor
                     )
                 }
             }
@@ -328,6 +360,113 @@ fun CharacterCreatorScreen(
                     }
                 }
             }
+
+            // Quick Lighting & Expression cycling pills at bottom-left
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                Surface(
+                    onClick = {
+                        val all = StudioLightingMode.entries
+                        lightingMode = all[(all.indexOf(lightingMode) + 1) % all.size]
+                    },
+                    shape = RoundedCornerShape(50),
+                    color = InkNavy.copy(alpha = 0.82f),
+                    border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("studio_lighting_cycle")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    ) {
+                        Icon(Icons.Rounded.WbSunny, contentDescription = "Işık Modu", tint = BrassGold, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(lightingMode.label, style = MaterialTheme.typography.labelSmall, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Surface(
+                    onClick = {
+                        val all = StudioExpressionPreview.entries
+                        expressionPreview = all[(all.indexOf(expressionPreview) + 1) % all.size]
+                    },
+                    shape = RoundedCornerShape(50),
+                    color = InkNavy.copy(alpha = 0.82f),
+                    border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("studio_expression_cycle")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Mood, contentDescription = "Yüz İfadesi", tint = BrassGold, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(expressionPreview.label, style = MaterialTheme.typography.labelSmall, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            // Studio action toolbar (Undo / Randomize / Expand) at bottom-right
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = InkNavy.copy(alpha = 0.84f),
+                border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.65f)),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            if (undoStack.isNotEmpty()) {
+                                appear = undoStack.last()
+                                undoStack = undoStack.dropLast(1)
+                            }
+                        },
+                        enabled = undoStack.isNotEmpty(),
+                        modifier = Modifier.testTag("studio_undo_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Undo,
+                            contentDescription = "Geri Al",
+                            tint = if (undoStack.isNotEmpty()) ParchmentLight else ParchmentLight.copy(alpha = 0.35f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            randomSeed++
+                            updateAppear(randomizeAppearance(appear, randomSeed * 97 + System.nanoTime().toInt()))
+                        },
+                        modifier = Modifier.testTag("studio_randomize_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Casino,
+                            contentDescription = "Rastgele Tasarla",
+                            tint = BrassGold,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { expandedPreview = !expandedPreview },
+                        modifier = Modifier.testTag("studio_expand_button")
+                    ) {
+                        Icon(
+                            imageVector = if (expandedPreview) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
+                            contentDescription = if (expandedPreview) "Sahneyi Küçült" else "Sahneyi Genişlet",
+                            tint = ParchmentLight,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
         }
 
         // Camera Angle Presets + Live Pose Animation strip cleanly below 3D viewport
@@ -357,7 +496,7 @@ fun CharacterCreatorScreen(
                             color = if (isSel) InkNavy else SurfaceWhite,
                             border = BorderStroke(1.dp, if (isSel) BrassGold else ParchmentBorder),
                             modifier = Modifier
-                                .height(42.dp)
+                                .height(48.dp)
                                 .testTag("camera_preset_${preset.name.lowercase()}")
                         ) {
                             Row(
@@ -383,7 +522,7 @@ fun CharacterCreatorScreen(
                             color = if (isSel) Terracotta else SurfaceWhite,
                             border = BorderStroke(1.dp, if (isSel) Terracotta else ParchmentBorder),
                             modifier = Modifier
-                                .height(42.dp)
+                                .height(48.dp)
                                 .testTag("pose_anim_${pose.name.lowercase()}")
                         ) {
                             Box(
@@ -516,7 +655,7 @@ fun CharacterCreatorScreen(
                                     } else {
                                         ClothingPreference.FEMININE
                                     }
-                                    appear = preset.appearance
+                                    appear = preset.appearance.also { undoStack = (undoStack + appear).takeLast(16) }
                                 },
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (isSel) ParchmentWarm else SurfaceWhite,
@@ -558,6 +697,25 @@ fun CharacterCreatorScreen(
                         }
                     }
 
+                    StudioSectionTitle("Ortam Işığı Önizleme")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        StudioLightingMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = lightingMode == mode,
+                                onClick = { lightingMode = mode },
+                                label = { Text(mode.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = BrassGold,
+                                    selectedLabelColor = InkNavy
+                                ),
+                                modifier = Modifier.testTag("studio_lighting_${mode.name.lowercase()}")
+                            )
+                        }
+                    }
+
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
                             value = fullName,
@@ -594,11 +752,13 @@ fun CharacterCreatorScreen(
                                     when (g) {
                                         GenderIdentity.WOMAN -> {
                                             clothingPreference = ClothingPreference.FEMININE
-                                            appear = appear.copy(
-                                                genderFrame = BodyFrame.FEMININE.name,
-                                                facialHair = "NONE",
-                                                bodyHeight = 0.99f,
-                                                shoulderWidth = 0.95f
+                                            updateAppear(
+                                                appear.copy(
+                                                    genderFrame = BodyFrame.FEMININE.name,
+                                                    facialHair = "NONE",
+                                                    bodyHeight = 0.99f,
+                                                    shoulderWidth = 0.95f
+                                                )
                                             )
                                             if (fullName == "Kerem Kaya" || fullName == "Yazar") {
                                                 fullName = "Elif Yılmaz"; penName = "Elif"
@@ -606,12 +766,14 @@ fun CharacterCreatorScreen(
                                         }
                                         GenderIdentity.MAN -> {
                                             clothingPreference = ClothingPreference.MASCULINE
-                                            appear = appear.copy(
-                                                genderFrame = BodyFrame.MASCULINE.name,
-                                                facialHair = if (appear.facialHair == "NONE") "STUBBLE" else appear.facialHair,
-                                                bodyHeight = 1.05f,
-                                                shoulderWidth = 1.10f,
-                                                hairStyle = if (appear.hairStyle in setOf("WAVY", "LONG", "BUN", "BOB")) "POMPADOUR" else appear.hairStyle
+                                            updateAppear(
+                                                appear.copy(
+                                                    genderFrame = BodyFrame.MASCULINE.name,
+                                                    facialHair = if (appear.facialHair == "NONE") "STUBBLE" else appear.facialHair,
+                                                    bodyHeight = 1.05f,
+                                                    shoulderWidth = 1.10f,
+                                                    hairStyle = if (appear.hairStyle in setOf("WAVY", "LONG", "BUN", "BOB")) "POMPADOUR" else appear.hairStyle
+                                                )
                                             )
                                             if (fullName == "Elif Yılmaz" || fullName == "Yazar") {
                                                 fullName = "Kerem Kaya"; penName = "Kerem"
@@ -637,7 +799,7 @@ fun CharacterCreatorScreen(
                         BodyFrame.entries.forEach { frame ->
                             FilterChip(
                                 selected = appear.genderFrame == frame.name,
-                                onClick = { appear = appear.copy(genderFrame = frame.name) },
+                                onClick = { updateAppear(appear.copy(genderFrame = frame.name)) },
                                 label = { Text(frame.label) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = Terracotta,
@@ -733,10 +895,19 @@ fun CharacterCreatorScreen(
                     }
                 }
 
-                StudioTab.FACE -> FaceCustomizationTab(appear) { appear = it }
-                StudioTab.HAIR -> HairCustomizationTab(appear) { appear = it }
-                StudioTab.BODY -> BodyCustomizationTab(appear) { appear = it }
-                StudioTab.WARDROBE -> WardrobeCustomizationTab(appear) { appear = it }
+                StudioTab.FACE -> FaceCustomizationTab(
+                    appear = appear,
+                    expressionPreview = expressionPreview,
+                    onExpressionChange = { expressionPreview = it },
+                    onUpdate = ::updateAppear
+                )
+                StudioTab.HAIR -> HairCustomizationTab(appear, ::updateAppear)
+                StudioTab.BODY -> BodyCustomizationTab(appear, ::updateAppear)
+                StudioTab.WARDROBE -> WardrobeCustomizationTab(
+                    appear = appear,
+                    onFocusShoes = ::focusShoesCamera,
+                    onUpdate = ::updateAppear
+                )
             }
 
             if (errorText != null) {
