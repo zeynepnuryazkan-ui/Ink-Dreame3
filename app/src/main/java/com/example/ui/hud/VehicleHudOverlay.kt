@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Chair
 import androidx.compose.material.icons.rounded.Deck
 import androidx.compose.material.icons.rounded.DirectionsBoat
+import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExitToApp
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.KingBed
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalCafe
+import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.LocalTaxi
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -45,6 +47,7 @@ import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.Train
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -70,10 +73,13 @@ import com.example.data.model.FerryPhase
 import com.example.data.model.FerryRoute
 import com.example.data.model.FerrySeatArea
 import com.example.data.model.InternationalTrainRoute
+import com.example.data.model.TimeMood
 import com.example.data.model.TrainCarArea
 import com.example.data.model.TrainPhase
 import com.example.data.model.VehicleKind
 import com.example.data.model.VehiclePrompt
+import com.example.data.model.VehicleRideMode
+import com.example.data.model.WeatherKind
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.ErrorCrimson
 import com.example.ui.theme.InkNavy
@@ -96,6 +102,7 @@ fun VehicleProximityPill(
         VehicleKind.FERRY -> Icons.Rounded.DirectionsBoat
         VehicleKind.EXPRESS_TRAIN -> Icons.Rounded.Train
         VehicleKind.TAXI -> Icons.Rounded.LocalTaxi
+        VehicleKind.MINIBUS -> Icons.Rounded.DirectionsBus
         else -> Icons.Rounded.DirectionsCar
     }
     Surface(
@@ -159,11 +166,22 @@ fun ActiveVehicleHud(
     onOpenForeignPublisher: () -> Unit = {},
     onWriteAtForeignCafe: () -> Unit = {},
     onDisembarkForeign: () -> Unit = {},
+    timeMood: TimeMood = TimeMood.MORNING,
+    weatherKind: WeatherKind = WeatherKind.CLEAR,
+    onRequestMinibusStop: () -> Unit = {},
+    onPassMinibusFare: () -> Unit = {},
+    onChatOnRide: () -> Unit = {},
+    onWindowViewOnRide: () -> Unit = {},
+    onTakeNoteOnRide: () -> Unit = {},
+    onToggleWipers: () -> Unit = {},
+    onToggleCabinWindow: () -> Unit = {},
+    onSkipToDestination: () -> Unit = {},
+    onRefuelCar: () -> Unit = {},
     onExitVehicle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    when (session.kind) {
-        VehicleKind.FERRY -> {
+    when {
+        session.kind == VehicleKind.FERRY -> {
             FerryDeckHud(
                 session = session,
                 onHonkOrWhistle = onHonkOrWhistle,
@@ -179,7 +197,7 @@ fun ActiveVehicleHud(
                 modifier = modifier
             )
         }
-        VehicleKind.EXPRESS_TRAIN -> {
+        session.kind == VehicleKind.EXPRESS_TRAIN -> {
             TrainJourneyHud(
                 session = session,
                 onHonkOrWhistle = onHonkOrWhistle,
@@ -195,12 +213,32 @@ fun ActiveVehicleHud(
                 modifier = modifier
             )
         }
+        session.kind == VehicleKind.MINIBUS || (session.kind == VehicleKind.TAXI && session.rideMode == VehicleRideMode.PASSENGER) -> {
+            TransitRideHud(
+                session = session,
+                timeMood = timeMood,
+                weatherKind = weatherKind,
+                onRequestStop = onRequestMinibusStop,
+                onPassFare = onPassMinibusFare,
+                onChat = onChatOnRide,
+                onWindowView = onWindowViewOnRide,
+                onTakeNote = onTakeNoteOnRide,
+                onToggleWipers = onToggleWipers,
+                onToggleCabinWindow = onToggleCabinWindow,
+                onHonk = onHonkOrWhistle,
+                onSkipToDestination = onSkipToDestination,
+                onExit = onExitVehicle,
+                modifier = modifier
+            )
+        }
         else -> {
             CarCockpitHud(
                 session = session,
                 onDriveInput = onDriveInput,
                 onToggleHeadlights = onToggleHeadlights,
                 onToggleLaneAssist = onToggleLaneAssist,
+                onToggleWipers = onToggleWipers,
+                onRefuelCar = onRefuelCar,
                 onHonk = onHonkOrWhistle,
                 onAutoDriveTo = onAutoDriveTo,
                 onExit = onExitVehicle,
@@ -216,6 +254,8 @@ private fun CarCockpitHud(
     onDriveInput: (Float, Float) -> Unit,
     onToggleHeadlights: () -> Unit,
     onToggleLaneAssist: () -> Unit,
+    onToggleWipers: () -> Unit,
+    onRefuelCar: () -> Unit,
     onHonk: () -> Unit,
     onAutoDriveTo: (DistrictVenue) -> Unit,
     onExit: () -> Unit,
@@ -282,15 +322,22 @@ private fun CarCockpitHud(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = if (session.kind == VehicleKind.TAXI) "İstanbul Sarı Taksi" else "Otomobil Sürüşü",
+                                text = session.vehicleTitle.ifBlank { if (session.kind == VehicleKind.TAXI) "İstanbul Sarı Taksi" else "Otomobil Sürüşü" },
                                 style = MaterialTheme.typography.labelLarge,
                                 color = ParchmentLight,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = session.statusText + if (session.kind == VehicleKind.TAXI && session.taxiMeterFare > 0L) " · ${session.taxiMeterFare} ₺" else "",
+                                text = buildString {
+                                    append(session.statusText)
+                                    if (session.kind == VehicleKind.TAXI && session.taxiMeterFare > 0L) {
+                                        append(" · ${session.taxiMeterFare} ₺")
+                                    } else if (session.kind == VehicleKind.CAR) {
+                                        append(" · Yakıt %${session.fuelPercent} · Bakım %${session.maintenancePercent}")
+                                    }
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (session.nearCollisionWarning || session.pedestrianWarning) Color(0xFFFFB4AB) else BrassGold
+                                color = if (session.nearCollisionWarning || session.pedestrianWarning || (session.kind == VehicleKind.CAR && session.fuelPercent <= 20)) Color(0xFFFFB4AB) else BrassGold
                             )
                         }
                     }
@@ -337,6 +384,24 @@ private fun CarCockpitHud(
                     testTag = "drive_lane_assist_button",
                     onClick = onToggleLaneAssist
                 )
+                DriveTogglePill(
+                    icon = Icons.Rounded.WaterDrop,
+                    label = if (session.wipersOn) "Silecek Açık" else "Silecek",
+                    active = session.wipersOn,
+                    testTag = "drive_wipers_button",
+                    onClick = onToggleWipers
+                )
+                if (session.kind == VehicleKind.CAR && session.fuelPercent < 80) {
+                    DriveTogglePill(
+                        icon = Icons.Rounded.LocalGasStation,
+                        label = "Yakıt Al (%${session.fuelPercent})",
+                        active = true,
+                        activeColor = if (session.fuelPercent <= 20) ErrorCrimson else BrassGold,
+                        darkContentWhenActive = session.fuelPercent > 20,
+                        testTag = "drive_refuel_button",
+                        onClick = onRefuelCar
+                    )
+                }
                 DriveTogglePill(
                     icon = Icons.Rounded.NotificationsActive,
                     label = "Korna",
@@ -1029,3 +1094,51 @@ private fun HoldControlButton(
         }
     }
 }
+
+@Composable
+fun ActiveVehicleHudHost(
+    viewModel: com.example.ui.GameViewModel,
+    session: ActiveVehicleSession,
+    timeMood: TimeMood,
+    weatherKind: WeatherKind,
+    modifier: Modifier = Modifier
+) {
+    ActiveVehicleHud(
+        session = session,
+        onDriveInput = viewModel::setDriveControls,
+        onToggleHeadlights = viewModel::toggleHeadlights,
+        onToggleLaneAssist = viewModel::toggleLaneAssist,
+        onHonkOrWhistle = viewModel::honkOrWhistle,
+        onAutoDriveTo = viewModel::autoDriveToVenue,
+        onSelectFerryRoute = viewModel::selectFerryRoute,
+        onSelectFerrySeatArea = viewModel::selectFerrySeatArea,
+        onStartFerryNow = viewModel::startFerryVoyageNow,
+        onEnjoyTeaSimit = viewModel::enjoyFerryTeaAndSimit,
+        onExploreRemoteLandmark = { viewModel.exploreRemoteFerryLandmark() },
+        onOpenRemotePublisher = { viewModel.openRemoteFerryPublisher() },
+        onWriteAtRemoteCafe = { viewModel.writeAtRemoteFerryCafe() },
+        onDisembarkFerry = viewModel::disembarkOntoFerryDistrict,
+        onSelectTrainCarArea = viewModel::selectTrainCarArea,
+        onStartTrainNow = viewModel::startTrainVoyageNow,
+        onEnjoyTrainDiningCar = viewModel::enjoyTrainDiningCar,
+        onWriteOnTrain = viewModel::writeOnExpressTrain,
+        onExploreForeignLandmark = { viewModel.exploreForeignCityLandmark() },
+        onOpenForeignPublisher = viewModel::openForeignPublisherPanel,
+        onWriteAtForeignCafe = { viewModel.writeAtForeignCityCafe() },
+        onDisembarkForeign = viewModel::disembarkOntoForeignPlatform,
+        timeMood = timeMood,
+        weatherKind = weatherKind,
+        onRequestMinibusStop = viewModel::requestMinibusStop,
+        onPassMinibusFare = viewModel::passMinibusFare,
+        onChatOnRide = viewModel::chatDuringRide,
+        onWindowViewOnRide = viewModel::enjoyRideWindowView,
+        onTakeNoteOnRide = viewModel::takeRideNote,
+        onToggleWipers = viewModel::toggleWipers,
+        onToggleCabinWindow = viewModel::toggleCabinWindow,
+        onSkipToDestination = viewModel::skipToDestination,
+        onRefuelCar = viewModel::refuelCar,
+        onExitVehicle = viewModel::exitVehicle,
+        modifier = modifier
+    )
+}
+

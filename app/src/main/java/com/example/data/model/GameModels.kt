@@ -1206,7 +1206,7 @@ data class GameToast(
 )
 
 enum class VehicleKind {
-    CAR, TAXI, TRAM, VAN, FERRY, EXPRESS_TRAIN
+    CAR, TAXI, MINIBUS, TRAM, VAN, FERRY, EXPRESS_TRAIN
 }
 
 data class VehicleState(
@@ -1467,7 +1467,24 @@ data class ActiveVehicleSession(
     val diningCarEnjoyed: Boolean = false,
     val borderStamped: Boolean = false,
     val statusText: String = "",
-    val taxiMeterFare: Long = 0L
+    val taxiMeterFare: Long = 0L,
+    val rideMode: VehicleRideMode = VehicleRideMode.DRIVE,
+    val wipersOn: Boolean = false,
+    val fuelPercent: Int = 100,
+    val maintenancePercent: Int = 100,
+    val trafficDensity: TrafficDensity = TrafficDensity.MODERATE,
+    val currentStopIndex: Int = 0,
+    val nextStopIndex: Int = 1,
+    val targetStop: TransitStop? = null,
+    val stopRequested: Boolean = false,
+    val farePaid: Boolean = false,
+    val chattedOnRide: Boolean = false,
+    val inspiredOnRide: Boolean = false,
+    val wroteNoteOnRide: Boolean = false,
+    val routeProgress: Float = 0f,
+    val routeEtaSec: Int = 0,
+    val vehicleTitle: String = "",
+    val showCabinWindow: Boolean = false
 )
 
 data class VehiclePrompt(
@@ -1627,6 +1644,7 @@ enum class LuxuryVehicleType(
     val prestigeBonus: Int
 ) {
     MOTORCYCLE("Moda Scooter / Motor", "Ulaşım", 12000L, 15),
+    FAMILY_SEDAN("Şehir Sedanı", "Ulaşım", 38000L, 28),
     SPORTS_CAR("Lüks Spor Araba", "Ulaşım", 85000L, 45),
     YACHT("Marmara Lüks Yat", "Deniz", 250000L, 85),
     PRIVATE_JET("Özel Jet", "Havacılık", 950000L, 200)

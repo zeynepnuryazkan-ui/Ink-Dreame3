@@ -1703,5 +1703,59 @@ class GameSystemsTest {
             db.close()
         }
     }
+
+    @Test
+    fun `transit calculator computes taxi meter, rush hour traffic, fuel wear, and persists vehicle stats`() = runBlocking {
+        val calc = com.example.data.model.TransitCalculator
+        val calmFare = calc.computeTaxiFare(distanceMeters = 40f, traffic = com.example.data.model.TrafficDensity.CALM)
+        val rushFare = calc.computeTaxiFare(distanceMeters = 40f, traffic = com.example.data.model.TrafficDensity.RUSH_HOUR)
+        assertTrue(rushFare > calmFare)
+        assertEquals(calc.TAXI_OPENING_FARE, calc.computeTaxiFare(0f, com.example.data.model.TrafficDensity.CALM))
+
+        val spec = com.example.data.model.ROAD_VEHICLE_SPECS[com.example.data.model.LuxuryVehicleType.SPORTS_CAR]!!
+        val fuelAfter = calc.computeFuelAfterTrip(currentPercent = 80, distanceMeters = 500f, spec = spec)
+        assertTrue(fuelAfter in 1..79)
+        assertTrue(calc.refuelCost(fuelAfter) > 0L)
+        assertEquals(0L, calc.refuelCost(100))
+
+        val maintAfter = calc.computeMaintenanceAfterTrip(currentPercent = 90, distanceMeters = 1000f, spec = spec)
+        assertTrue(maintAfter in 10..89)
+        assertTrue(calc.maintenanceCost(maintAfter) > 0L)
+
+        // Minibus loop wraps cleanly back to stop 0
+        val lastIdx = com.example.data.model.TransitStop.MINIBUS_LOOP.lastIndex
+        assertEquals(0, calc.nextLoopStopIndex(lastIdx))
+
+        // Vehicle state persistence keeps value=0 cleanly with quantity=1 for Firestore parity
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, InkDreamsDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = LocalInkDreamsRepository(db.dao())
+            val uid = repo.quickStartGuest().getOrThrow()
+            repo.setInventoryStateValue(
+                userId = uid,
+                category = com.example.data.model.InventoryCategory.FURNITURE,
+                refKey = "vehicle_fuel_state",
+                title = "Araç Yakıt Durumu",
+                value = 0L
+            ).getOrThrow()
+            repo.setInventoryStateValue(
+                userId = uid,
+                category = com.example.data.model.InventoryCategory.FURNITURE,
+                refKey = "vehicle_own_FAMILY_SEDAN",
+                title = "Şehir Sedanı",
+                value = 38000L
+            ).getOrThrow()
+            val inv = repo.getInventorySnapshot(uid)
+            val fuelRow = inv.first { it.refKey == "vehicle_fuel_state" }
+            assertEquals(0L, fuelRow.value)
+            assertEquals(1, fuelRow.quantity)
+            assertTrue(inv.any { it.refKey == "vehicle_own_FAMILY_SEDAN" && it.value == 38000L })
+        } finally {
+            db.close()
+        }
+    }
 }
 

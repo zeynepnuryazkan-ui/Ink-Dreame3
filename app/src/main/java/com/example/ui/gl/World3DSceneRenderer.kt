@@ -220,12 +220,16 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
         // Compute 360° orbit camera around player (or house center in build mode, or cinematic vehicle/train view)
         val onFerry = snap.activeVehicleKind == VehicleKind.FERRY
         val onTrain = snap.activeVehicleKind == VehicleKind.EXPRESS_TRAIN
-        val inCar = snap.activeVehicleKind == VehicleKind.CAR || snap.activeVehicleKind == VehicleKind.TAXI
+        val inCar = snap.activeVehicleKind == VehicleKind.CAR ||
+            snap.activeVehicleKind == VehicleKind.TAXI ||
+            snap.activeVehicleKind == VehicleKind.MINIBUS
+        val isMinibus = snap.activeVehicleKind == VehicleKind.MINIBUS
         val waveSwayX = if (onFerry) sin(snap.timeSec * 0.9f) * 0.25f else 0f
         val waveSwayY = when {
             onFerry -> sin(snap.timeSec * 1.4f) * 0.16f
             onTrain && (snap.trainPhase == TrainPhase.CROSSING_BORDERS || snap.trainPhase == TrainPhase.RETURNING_ISTANBUL) ->
                 sin(snap.timeSec * 14f) * 0.025f
+            isMinibus -> sin(snap.timeSec * 9f) * 0.02f
             else -> 0f
         }
 
@@ -235,6 +239,7 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             onFerry && snap.ferrySeatArea == FerrySeatArea.SALOON -> 1.32f + snap.activeVehicleBob
             onFerry -> 1.48f + snap.activeVehicleBob
             onTrain -> 1.42f
+            isMinibus -> 1.35f
             inCar -> 1.1f
             snap.cameraMode == CameraMode.CLOSEUP -> 1.35f
             else -> 1.05f
@@ -247,6 +252,7 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             onFerry -> 12.2f
             onTrain && snap.trainCarArea == TrainCarArea.PANORAMA_LOUNGE -> 12.4f
             onTrain -> 10.8f
+            isMinibus -> 12.8f
             inCar -> 11.2f
             else -> snap.cameraMode.defaultDistance
         }
@@ -602,7 +608,9 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
 
         // 5. Active Player Sim with anatomical customization + floating Plumbob
         // (Hidden inside car/taxi cabin; shown standing on upper deck when riding the ferry!)
-        val inCarCabin = snap.activeVehicleKind == VehicleKind.CAR || snap.activeVehicleKind == VehicleKind.TAXI
+        val inCarCabin = snap.activeVehicleKind == VehicleKind.CAR ||
+            snap.activeVehicleKind == VehicleKind.TAXI ||
+            snap.activeVehicleKind == VehicleKind.MINIBUS
         if (!snap.isBuildMode && !inCarCabin) {
             val p = snap.profile
             val playerAppear = p.toAppearanceParams()

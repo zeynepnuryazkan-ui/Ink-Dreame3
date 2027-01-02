@@ -1413,6 +1413,42 @@ class LocalInkDreamsRepository(
         }
     }
 
+    suspend fun setInventoryStateValue(
+        userId: String,
+        category: InventoryCategory,
+        refKey: String,
+        title: String,
+        value: Long
+    ): Result<Unit> {
+        return try {
+            val now = System.currentTimeMillis()
+            val safeRef = refKey.trim().take(120)
+            val safeValue = value.coerceIn(0L, 100_000_000L)
+            val existing = dao.getInventoryByRef(userId, safeRef)
+            if (existing != null) {
+                dao.upsertInventoryItem(existing.copy(title = title.take(80), value = safeValue, quantity = 1))
+            } else {
+                dao.upsertInventoryItem(
+                    InventoryItemEntity(
+                        id = "inv_${now}_${UUID.randomUUID().toString().take(6)}",
+                        userId = userId,
+                        category = category.name,
+                        refKey = safeRef,
+                        title = title.take(80),
+                        value = safeValue,
+                        quantity = 1,
+                        createdAtMs = now
+                    )
+                )
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun consumeInventoryItem(item: InventoryItem): Result<Unit> {
         return try {
             if (item.quantity > 1) {

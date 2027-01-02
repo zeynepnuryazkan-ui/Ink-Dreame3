@@ -155,7 +155,9 @@ import com.example.ui.panels.PublishingSheet
 import com.example.ui.panels.ShowcaseSheet
 import com.example.ui.panels.SimsPieActionCard
 import com.example.ui.panels.SocialSheet
+import com.example.ui.hud.ActiveVehicleHudHost
 import com.example.ui.panels.TrainTicketSheet
+import com.example.ui.panels.VehicleHubHost
 import com.example.ui.panels.VisualNovelSheet
 import com.example.ui.panels.WritingDeskOverlay
 import com.example.ui.creator.CharacterCreatorScreen
@@ -732,21 +734,21 @@ fun GameWorldScreen(
                         }
 
                         Surface(
-                            onClick = viewModel::summonAndBoardTaxi,
+                            onClick = viewModel::openVehicleHub,
                             shape = RoundedCornerShape(50),
-                            color = InkNavyDeep.copy(alpha = 0.86f),
+                            color = InkNavyDeep.copy(alpha = 0.88f),
                             border = BorderStroke(1.dp, BrassGold),
                             modifier = Modifier
                                 .height(48.dp)
-                                .testTag("summon_taxi_button")
+                                .testTag("open_vehicle_hub_button")
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.LocalTaxi, contentDescription = "Taksi Çağır", tint = BrassGold, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.LocalTaxi, contentDescription = "Ulaşım & Araçlar", tint = BrassGold, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Taksi Çağır", style = MaterialTheme.typography.labelSmall, color = ParchmentLight)
+                                Text("Ulaşım & Garaj", style = MaterialTheme.typography.labelSmall, color = ParchmentLight)
                             }
                         }
                     }
@@ -874,30 +876,11 @@ fun GameWorldScreen(
         if (activePanel == ActivePanel.NONE) {
             val currentVehicleSession = activeVehicleSession
             if (currentVehicleSession != null) {
-                ActiveVehicleHud(
+                ActiveVehicleHudHost(
+                    viewModel = viewModel,
                     session = currentVehicleSession,
-                    onDriveInput = viewModel::setDriveControls,
-                    onToggleHeadlights = viewModel::toggleHeadlights,
-                    onToggleLaneAssist = viewModel::toggleLaneAssist,
-                    onHonkOrWhistle = viewModel::honkOrWhistle,
-                    onAutoDriveTo = viewModel::autoDriveToVenue,
-                    onSelectFerryRoute = viewModel::selectFerryRoute,
-                    onSelectFerrySeatArea = viewModel::selectFerrySeatArea,
-                    onStartFerryNow = viewModel::startFerryVoyageNow,
-                    onEnjoyTeaSimit = viewModel::enjoyFerryTeaAndSimit,
-                    onExploreRemoteLandmark = { viewModel.exploreRemoteFerryLandmark() },
-                    onOpenRemotePublisher = { viewModel.openRemoteFerryPublisher() },
-                    onWriteAtRemoteCafe = { viewModel.writeAtRemoteFerryCafe() },
-                    onDisembarkFerry = viewModel::disembarkOntoFerryDistrict,
-                    onSelectTrainCarArea = viewModel::selectTrainCarArea,
-                    onStartTrainNow = viewModel::startTrainVoyageNow,
-                    onEnjoyTrainDiningCar = viewModel::enjoyTrainDiningCar,
-                    onWriteOnTrain = viewModel::writeOnExpressTrain,
-                    onExploreForeignLandmark = { viewModel.exploreForeignCityLandmark() },
-                    onOpenForeignPublisher = viewModel::openForeignPublisherPanel,
-                    onWriteAtForeignCafe = { viewModel.writeAtForeignCityCafe() },
-                    onDisembarkForeign = viewModel::disembarkOntoForeignPlatform,
-                    onExitVehicle = viewModel::exitVehicle,
+                    timeMood = timeMood,
+                    weatherKind = weatherKind,
                     modifier = Modifier.fillMaxSize()
                 )
             } else if (isBuildMode) {
@@ -1103,6 +1086,14 @@ fun GameWorldScreen(
                     onWalkToModaVenue = viewModel::walkToModaVenueFromMiniMap
                 )
             }
+
+            VehicleHubHost(
+                viewModel = viewModel,
+                money = profile.money,
+                playerX = playerX,
+                playerZ = playerZ,
+                timeMood = timeMood
+            )
 
             activeFerryVenueSpot?.let { venueSpot ->
                 FerryVenueSheet(

@@ -14,6 +14,11 @@ import com.example.data.model.GameToast
 import com.example.data.model.GameSeason
 import com.example.data.model.RealEstateType
 import com.example.data.model.LuxuryVehicleType
+import com.example.data.model.ROAD_VEHICLE_SPECS
+import com.example.data.model.TrafficDensity
+import com.example.data.model.TransitCalculator
+import com.example.data.model.TransitStop
+import com.example.data.model.VehicleRideMode
 import com.example.data.model.BusinessIndustry
 import com.example.data.model.MeetingChoice
 import com.example.data.model.MeetingDialogueLine
@@ -693,8 +698,29 @@ class GameViewModel(
         VehicleState(7, VehicleKind.TRAM, -18f, 11.7f, -60f, 60f, 1f, 5.4f, "#B8292F"),
         VehicleState(8, VehicleKind.FERRY, 0f, 30.8f, -68f, 68f, 1f, 3.6f, "#FAF6EE"),
         VehicleState(9, VehicleKind.FERRY, 28f, 44.0f, -68f, 68f, -1f, 4.1f, "#EBF2F5"),
-        VehicleState(10, VehicleKind.EXPRESS_TRAIN, 0f, -37.8f, -68f, 68f, 1f, 0f, "#1B2A38")
+        VehicleState(10, VehicleKind.EXPRESS_TRAIN, 0f, -37.8f, -68f, 68f, 1f, 0f, "#1B2A38"),
+        VehicleState(11, VehicleKind.MINIBUS, -8f, 9.6f, -62f, 62f, 1f, 6.2f, "#F4C430"),
+        VehicleState(12, VehicleKind.MINIBUS, 18f, -10.8f, -62f, 62f, -1f, 6.2f, "#E8BA2A")
     )
+
+    private val _showVehicleHub = MutableStateFlow(false)
+    val showVehicleHub = _showVehicleHub.asStateFlow()
+
+    private val _activeOwnCarType = MutableStateFlow(LuxuryVehicleType.SPORTS_CAR)
+    val activeOwnCarType = _activeOwnCarType.asStateFlow()
+
+    private val _carFuelPercent = MutableStateFlow(85)
+    val carFuelPercent = _carFuelPercent.asStateFlow()
+
+    private val _carMaintenancePercent = MutableStateFlow(94)
+    val carMaintenancePercent = _carMaintenancePercent.asStateFlow()
+
+    private var transitStopPauseSec = 0f
+    private var transitStateHydrated = false
+    private var carDistanceSinceSave = 0f
+    private var rideStartX = 0f
+    private var rideStartZ = 0f
+    private var rideTotalDist = 1f
 
     // Courthouse Judge Trials & Branching Visual Novel Engine
     private val _courthouseSession = MutableStateFlow<CourthouseSessionState?>(null)
@@ -1249,14 +1275,14 @@ class GameViewModel(
                         if (activeSession != null && activeSession.vehicleId == v.id) {
                             continue // stepped cleanly by stepPlayerVehicle below
                         }
-                        if (v.kind == VehicleKind.CAR || v.kind == VehicleKind.TAXI) {
+                        if (v.kind == VehicleKind.CAR || v.kind == VehicleKind.TAXI || v.kind == VehicleKind.MINIBUS) {
                             v.headlightsOn = isNightNow
                             v.steerAngleDeg = 0f
                             v.braking = false
                         }
                         // Yield softly to the player's car or nearby pedestrians on the same lane
                         var yieldStop = false
-                        if (v.kind == VehicleKind.CAR || v.kind == VehicleKind.TAXI) {
+                        if (v.kind == VehicleKind.CAR || v.kind == VehicleKind.TAXI || v.kind == VehicleKind.MINIBUS) {
                             val aheadX = if (v.axisZ) 0f else v.dir
                             val aheadZ = if (v.axisZ) v.dir else 0f
                             for (other in vehicles) {
@@ -1322,7 +1348,16 @@ class GameViewModel(
                     syncLanPresenceIfNeeded(now)
                 }
 
-                // Player Vehicle Mode (Driving Car/Taxi or Riding Ferry) vs On-Foot Locomotion
+                // Hydrate persistent owned cars, fuel, and maintenance from inventory_items once loaded
+                if (!transitStateHydrated) {
+                    val inv = inventoryItems.value
+                    if (inv.isNotEmpty()) {
+                        hydrateVehicleStateFromInventory(inv)
+                        transitStateHydrated = true
+                    }
+                }
+
+                // Player Vehicle Mode (Driving Car/Taxi or Riding Minibüs/Ferry/Train) vs On-Foot Locomotion
                 val riding = _activeVehicleSession.value
                 if (riding != null) {
                     _vehiclePrompt.value = null
@@ -5707,12 +5742,204 @@ class GameViewModel(
                     _activePanel.value = ActivePanel.TRAIN_TICKET
                 }
             }
+            VehicleKind.MINIBUS -> boardMinibus()
             else -> boardCarOrTaxi(v)
         }
     }
 
+    fun openVehicleHub() {
+        _showVehicleHub.value = true
+    }
+
+    fun closeVehicleHub() {
+        _showVehicleHub.value = false
+    }
+
+    private fun hydrateVehicleStateFromInventory(items: List<InventoryItem>) {
+        val owned = _ownedVehicles.value.toMutableSet()
+        for (item in items) {
+            when {
+                item.refKey.startsWith("vehicle_own_") -> {
+                    val name = item.refKey.removePrefix("vehicle_own_")
+                    if (LuxuryVehicleType.entries.any { it.name == name }) {
+                        owned.add(name)
+                    }
+                }
+                item.refKey == "vehicle_fuel_state" -> {
+                    _carFuelPercent.value = item.value.toInt().coerceIn(0, 100)
+                }
+                item.refKey == "vehicle_maint_state" -> {
+                    _carMaintenancePercent.value = item.value.toInt().coerceIn(10, 100)
+                }
+            }
+        }
+        _ownedVehicles.value = owned.toList()
+        if (_activeOwnCarType.value.name !in owned) {
+            LuxuryVehicleType.entries.firstOrNull { it.name in owned && it in ROAD_VEHICLE_SPECS }
+                ?.let { _activeOwnCarType.value = it }
+        }
+    }
+
+    private fun persistVehicleStats() {
+        val fuel = _carFuelPercent.value.coerceIn(0, 100).toLong()
+        val maint = _carMaintenancePercent.value.coerceIn(10, 100).toLong()
+        viewModelScope.launch {
+            repository.setInventoryStateValue(
+                userId = currentUserId,
+                category = InventoryCategory.FURNITURE,
+                refKey = "vehicle_fuel_state",
+                title = "Araç Yakıt Durumu",
+                value = fuel
+            )
+            repository.setInventoryStateValue(
+                userId = currentUserId,
+                category = InventoryCategory.FURNITURE,
+                refKey = "vehicle_maint_state",
+                title = "Araç Bakım Durumu",
+                value = maint
+            )
+        }
+    }
+
+    fun boardMinibus(initialTarget: TransitStop? = null) {
+        val minibus = vehicles.firstOrNull { it.kind == VehicleKind.MINIBUS } ?: return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+        val actualFare = discountedTransportFare(TransitCalculator.MINIBUS_BASE_FARE, _politicsState.value.activePolicies)
+        if (profile != null && profile.money < actualFare) {
+            showToast("Dolmuş biniş ücreti için $actualFare ₺ gerekli.", "#A84A35")
+            return
+        }
+        if (profile != null) {
+            viewModelScope.launch {
+                repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - actualFare)))
+            }
+        }
+        val startStop = TransitCalculator.nearestStop(_playerX.value, _playerZ.value)
+        val startIdx = TransitStop.MINIBUS_LOOP.indexOf(startStop).coerceAtLeast(0)
+        val nextIdx = TransitCalculator.nextLoopStopIndex(startIdx)
+        val traffic = TransitCalculator.trafficForTimeMood(_timeMood.value)
+        val raining = _weatherKind.value == WeatherKind.RAIN
+        _showVehicleHub.value = false
+        _worldTapTarget.value = null
+        _activeDrawer.value = HudDrawerTab.NONE
+        _activePanel.value = ActivePanel.NONE
+        _activeInterior.value = null
+        walkTarget = null
+        pendingSubWaypoint = null
+        pendingFurnitureUse = null
+        pendingSimInteract = null
+        pendingVenueInteract = null
+        _isSeated.value = true
+        _isSleeping.value = false
+        minibus.isPlayerControlled = true
+        minibus.x = startStop.roadX
+        minibus.z = startStop.roadZ
+        minibus.headingRad = if (startStop.roadZ >= 0f) (kotlin.math.PI * 0.5).toFloat() else -(kotlin.math.PI * 0.5).toFloat()
+        minibus.currentSpeed = 0f
+        minibus.headlightsOn = _timeMood.value == TimeMood.NIGHT || _timeMood.value == TimeMood.GOLDEN || raining
+        transitStopPauseSec = 1.4f
+        rideStartX = startStop.roadX
+        rideStartZ = startStop.roadZ
+        val destStop = initialTarget ?: TransitStop.MINIBUS_LOOP[nextIdx]
+        rideTotalDist = kotlin.math.abs(destStop.roadX - startStop.roadX).coerceAtLeast(8f)
+        _playerX.value = minibus.x
+        _playerZ.value = minibus.z
+        _playerFacing.value = minibus.headingRad
+        _cameraYaw.value = minibus.headingRad + kotlin.math.PI.toFloat()
+        _activeVehicleSession.value = ActiveVehicleSession(
+            vehicleId = minibus.id,
+            kind = VehicleKind.MINIBUS,
+            speedDisplay = 0,
+            headlightsOn = minibus.headlightsOn,
+            rideMode = VehicleRideMode.PASSENGER,
+            wipersOn = raining,
+            trafficDensity = traffic,
+            currentStopIndex = startIdx,
+            nextStopIndex = nextIdx,
+            targetStop = initialTarget,
+            farePaid = true,
+            vehicleTitle = "Sarı Dolmuş · Kadıköy–Moda",
+            statusText = "${startStop.label} kalkıyor · Sonraki: ${TransitStop.MINIBUS_LOOP[nextIdx].label}",
+            showCabinWindow = true,
+            taxiMeterFare = actualFare
+        )
+        _activeActionLabel.value = "Sarı Dolmuş Yolcusu"
+        VehicleAudioPlayer.playBoardChime()
+        showToast("Dolmuşa bindin ($actualFare ₺). İstediğinde \"İnecek Var!\"a bas.", "#C99A4E")
+    }
+
+    fun summonTaxiToStop(targetStop: TransitStop) {
+        val taxi = vehicles.firstOrNull { it.kind == VehicleKind.TAXI } ?: return
+        val traffic = TransitCalculator.trafficForTimeMood(_timeMood.value)
+        val raining = _weatherKind.value == WeatherKind.RAIN
+        _showVehicleHub.value = false
+        _worldTapTarget.value = null
+        _activeDrawer.value = HudDrawerTab.NONE
+        _activePanel.value = ActivePanel.NONE
+        _activeInterior.value = null
+        walkTarget = null
+        pendingSubWaypoint = null
+        pendingFurnitureUse = null
+        pendingSimInteract = null
+        pendingVenueInteract = null
+        _isSeated.value = true
+        _isSleeping.value = false
+        taxi.x = _playerX.value.coerceIn(-42f, 42f)
+        taxi.z = if (_playerZ.value < -6f) -10.8f else 9.6f
+        taxi.headingRad = if (targetStop.roadX >= taxi.x) (kotlin.math.PI * 0.5).toFloat() else -(kotlin.math.PI * 0.5).toFloat()
+        taxi.isPlayerControlled = true
+        taxi.currentSpeed = 0f
+        taxi.headlightsOn = _timeMood.value == TimeMood.NIGHT || _timeMood.value == TimeMood.GOLDEN || raining
+        taxiDistanceAccum = 0f
+        rideStartX = taxi.x
+        rideStartZ = taxi.z
+        rideTotalDist = kotlin.math.hypot(targetStop.roadX - taxi.x, targetStop.roadZ - taxi.z).coerceAtLeast(6f)
+        _playerX.value = taxi.x
+        _playerZ.value = taxi.z
+        _playerFacing.value = taxi.headingRad
+        _cameraYaw.value = taxi.headingRad + kotlin.math.PI.toFloat()
+        _activeVehicleSession.value = ActiveVehicleSession(
+            vehicleId = taxi.id,
+            kind = VehicleKind.TAXI,
+            speedDisplay = 0,
+            headlightsOn = taxi.headlightsOn,
+            rideMode = VehicleRideMode.PASSENGER,
+            wipersOn = raining,
+            trafficDensity = traffic,
+            targetStop = targetStop,
+            vehicleTitle = "İstanbul Sarı Taksi",
+            statusText = "${targetStop.label} yönüne gidiliyor...",
+            taxiMeterFare = TransitCalculator.TAXI_OPENING_FARE,
+            showCabinWindow = true
+        )
+        _activeActionLabel.value = "Taksi Yolculuğu"
+        VehicleAudioPlayer.playBoardChime()
+        showToast("Taksi geldi! Taksimetre ${TransitCalculator.TAXI_OPENING_FARE} ₺ açıldı.", "#C99A4E")
+    }
+
+    fun summonAndDriveOwnCar(type: LuxuryVehicleType? = null) {
+        val chosen = type ?: _activeOwnCarType.value
+        if (chosen !in ROAD_VEHICLE_SPECS) {
+            showToast("Bu araç karada sürülmek için uygun değil.", "#A84A35")
+            return
+        }
+        if (!_ownedVehicles.value.contains(chosen.name)) {
+            showToast("Önce galeriden ${chosen.label} satın almalısın.", "#A84A35")
+            return
+        }
+        _activeOwnCarType.value = chosen
+        val car = vehicles.firstOrNull { it.kind == VehicleKind.CAR } ?: return
+        car.x = _playerX.value.coerceIn(-42f, 42f)
+        car.z = if (_playerZ.value < -6f) -10.8f else 9.6f
+        car.headingRad = (kotlin.math.PI * 0.5).toFloat()
+        car.currentSpeed = 0f
+        _showVehicleHub.value = false
+        boardCarOrTaxi(car)
+    }
+
     fun summonAndBoardTaxi() {
         val taxi = vehicles.firstOrNull { it.kind == VehicleKind.TAXI } ?: return
+        _showVehicleHub.value = false
         // Bring taxi gently onto the closest open Sahil Caddesi roadside spot outside home lot
         taxi.x = _playerX.value.coerceIn(-42f, 42f)
         taxi.z = if (_playerZ.value < -6f) -10.8f else 9.6f
@@ -5723,9 +5950,12 @@ class GameViewModel(
 
     fun boardCarOrTaxi(v: VehicleState) {
         if (v.kind != VehicleKind.CAR && v.kind != VehicleKind.TAXI) return
+        val raining = _weatherKind.value == WeatherKind.RAIN
+        val traffic = TransitCalculator.trafficForTimeMood(_timeMood.value)
         _worldTapTarget.value = null
         _activeDrawer.value = HudDrawerTab.NONE
         _activePanel.value = ActivePanel.NONE
+        _activeInterior.value = null
         walkTarget = null
         pendingSubWaypoint = null
         pendingFurnitureUse = null
@@ -5735,27 +5965,220 @@ class GameViewModel(
         _isSleeping.value = false
         v.isPlayerControlled = true
         v.currentSpeed = 0f
-        v.headlightsOn = _timeMood.value == TimeMood.NIGHT || _timeMood.value == TimeMood.GOLDEN
+        v.headlightsOn = _timeMood.value == TimeMood.NIGHT || _timeMood.value == TimeMood.GOLDEN || raining
         taxiDistanceAccum = 0f
+        carDistanceSinceSave = 0f
         _playerX.value = v.x
         _playerZ.value = v.z
         _playerFacing.value = v.headingRad
         _cameraYaw.value = v.headingRad + kotlin.math.PI.toFloat()
+        val ownLabel = _activeOwnCarType.value.label
         _activeVehicleSession.value = ActiveVehicleSession(
             vehicleId = v.id,
             kind = v.kind,
             speedDisplay = 0,
             headlightsOn = v.headlightsOn,
             laneAssist = true,
-            statusText = if (v.kind == VehicleKind.TAXI) "Taksi sürüşe hazır" else "Otomobil sürüşe hazır"
+            rideMode = VehicleRideMode.DRIVE,
+            wipersOn = raining,
+            fuelPercent = _carFuelPercent.value,
+            maintenancePercent = _carMaintenancePercent.value,
+            trafficDensity = traffic,
+            vehicleTitle = if (v.kind == VehicleKind.TAXI) "İstanbul Sarı Taksi" else ownLabel,
+            taxiMeterFare = if (v.kind == VehicleKind.TAXI) TransitCalculator.TAXI_OPENING_FARE else 0L,
+            statusText = when {
+                v.kind == VehicleKind.CAR && _carFuelPercent.value <= 0 -> "Depo boş! Yakıt doldur."
+                v.kind == VehicleKind.TAXI -> "Taksi sürüşe hazır"
+                else -> "$ownLabel sürüşe hazır"
+            }
         )
-        _activeActionLabel.value = if (v.kind == VehicleKind.TAXI) "Sarı Taksi Sürüyor" else "Otomobil Sürüyor"
+        _activeActionLabel.value = if (v.kind == VehicleKind.TAXI) "Sarı Taksi Sürüyor" else "$ownLabel Sürüyor"
         VehicleAudioPlayer.playBoardChime()
         showToast(
             if (v.kind == VehicleKind.TAXI) "Taksiye bindin! Gaz/fren ve direksiyonla sür ya da hedef seç."
-            else "Arabaya bindin! Gaz/fren ve direksiyonla sür.",
+            else "$ownLabel direksiyonundasın! Yakıt: %${_carFuelPercent.value}",
             "#C99A4E"
         )
+    }
+
+    fun requestMinibusStop() {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind != VehicleKind.MINIBUS) return
+        val nextStop = TransitStop.MINIBUS_LOOP.getOrNull(session.nextStopIndex) ?: TransitStop.MODA_EV
+        _activeVehicleSession.value = session.copy(
+            stopRequested = true,
+            targetStop = nextStop,
+            statusText = "İnecek var! ${nextStop.label} durağında duracak."
+        )
+        VehicleAudioPlayer.playBoardChime()
+        showToast("Şoföre iletildi: \"İnecek var!\" (${nextStop.label})", "#C99A4E")
+    }
+
+    fun passMinibusFare() {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind != VehicleKind.MINIBUS) return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+        if (session.farePaid) {
+            showToast("Ücret zaten uzatıldı, teşekkürler!", "#4F6F61")
+            return
+        }
+        val actualFare = discountedTransportFare(TransitCalculator.MINIBUS_BASE_FARE, _politicsState.value.activePolicies)
+        if (profile != null && profile.money >= actualFare) {
+            viewModelScope.launch {
+                repository.updateProfileFields(
+                    currentUserId,
+                    mapOf("money" to (profile.money - actualFare), "socialNeed" to (profile.socialNeed + 6).coerceAtMost(100))
+                )
+            }
+        }
+        _activeVehicleSession.value = session.copy(farePaid = true, statusText = "Şoför: 'Para üstü geldi, sağ olasın!'")
+        showToast("Arka koltuktan ücret uzatıldı! +6 Sosyal", "#4F6F61")
+    }
+
+    fun chatDuringRide() {
+        val session = _activeVehicleSession.value ?: return
+        if (session.chattedOnRide) {
+            showToast("Bu yolculukta zaten sohbet ettin.", "#2F6E7E")
+            return
+        }
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val bonus = if (session.kind == VehicleKind.MINIBUS) 16 else 14
+        val line = if (session.kind == VehicleKind.MINIBUS) {
+            "Yolcuyla Moda sahilinin eski yazlıklarını konuştun! +$bonus Sosyal"
+        } else {
+            "Taksici abi trafikteki hikâyelerini anlattı! +$bonus Sosyal"
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf("socialNeed" to (profile.socialNeed + bonus).coerceAtMost(100), "funNeed" to (profile.funNeed + 8).coerceAtMost(100))
+            )
+        }
+        _activeVehicleSession.value = session.copy(chattedOnRide = true)
+        showToast(line, "#4F6F61")
+    }
+
+    fun enjoyRideWindowView() {
+        val session = _activeVehicleSession.value ?: return
+        if (session.inspiredOnRide) {
+            showToast("Bu yolculukta manzaradan ilhamını aldın.", "#2F6E7E")
+            return
+        }
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val bonus = if (_weatherKind.value == WeatherKind.RAIN || _timeMood.value == TimeMood.NIGHT) 22 else 16
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf("inspiration" to (profile.inspiration + bonus).coerceAtMost(100), "funNeed" to (profile.funNeed + 6).coerceAtMost(100))
+            )
+        }
+        _activeVehicleSession.value = session.copy(inspiredOnRide = true)
+        val desc = when {
+            _weatherKind.value == WeatherKind.RAIN -> "Yağmurlu camlardan İstanbul ışıklarına baktın! +$bonus İlham"
+            _timeMood.value == TimeMood.NIGHT -> "Gece sokak lambaları ve farlar harika görünüyor! +$bonus İlham"
+            else -> "Sahil şeridi ve vitrinlerden ilham aldın! +$bonus İlham"
+        }
+        showToast(desc, "#2F6E7E")
+    }
+
+    fun takeRideNote() {
+        val session = _activeVehicleSession.value ?: return
+        if (session.wroteNoteOnRide) {
+            showToast("Bu yolculuk için notunu zaten aldın.", "#C99A4E")
+            return
+        }
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "inspiration" to (profile.inspiration + 12).coerceAtMost(100),
+                    "reputation" to (profile.reputation + 1)
+                )
+            )
+        }
+        _activeVehicleSession.value = session.copy(wroteNoteOnRide = true)
+        showToast("Yolculuk gözlemini defterine not düştün! +12 İlham, +1 İtibar", "#C99A4E")
+    }
+
+    fun toggleWipers() {
+        val session = _activeVehicleSession.value ?: return
+        val next = !session.wipersOn
+        _activeVehicleSession.value = session.copy(wipersOn = next)
+        showToast(if (next) "Silecekler çalıştırıldı" else "Silecekler kapatıldı", "#2F6E7E")
+    }
+
+    fun toggleCabinWindow() {
+        val session = _activeVehicleSession.value ?: return
+        val next = !session.showCabinWindow
+        _activeVehicleSession.value = session.copy(showCabinWindow = next)
+    }
+
+    fun skipToDestination() {
+        val session = _activeVehicleSession.value ?: return
+        val v = vehicles.firstOrNull { it.id == session.vehicleId } ?: return
+        val dest = session.targetStop ?: TransitStop.MINIBUS_LOOP.getOrNull(session.nextStopIndex) ?: TransitStop.MODA_EV
+        val remainDist = kotlin.math.hypot(dest.roadX - v.x, dest.roadZ - v.z)
+        if (v.kind == VehicleKind.TAXI && session.rideMode == VehicleRideMode.PASSENGER) {
+            taxiDistanceAccum += remainDist
+            val finalFare = TransitCalculator.computeTaxiFare(taxiDistanceAccum, session.trafficDensity)
+            _activeVehicleSession.value = session.copy(taxiMeterFare = finalFare, routeProgress = 1f, routeEtaSec = 0)
+        }
+        v.x = dest.roadX
+        v.z = dest.roadZ
+        v.currentSpeed = 0f
+        _playerX.value = dest.roadX
+        _playerZ.value = dest.exitZ
+        exitVehicle()
+        showToast("${dest.label} durağına hızlıca ulaşıldı!", "#4F6F61")
+    }
+
+    fun refuelCar() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val cost = TransitCalculator.refuelCost(_carFuelPercent.value)
+        if (cost <= 0L) {
+            showToast("Yakıt deposu zaten %100 dolu!", "#4F6F61")
+            return
+        }
+        if (profile.money < cost) {
+            showToast("Yakıt doldurmak için $cost ₺ gerekiyor.", "#A84A35")
+            return
+        }
+        _carFuelPercent.value = 100
+        persistVehicleStats()
+        _activeVehicleSession.value?.let { s ->
+            if (s.kind == VehicleKind.CAR) {
+                _activeVehicleSession.value = s.copy(fuelPercent = 100, statusText = "Depo tamamen dolduruldu")
+            }
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - cost)))
+        }
+        showToast("Yakıt deposu dolduruldu (-$cost ₺) · %100", "#4F6F61")
+    }
+
+    fun maintainCar() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val cost = TransitCalculator.maintenanceCost(_carMaintenancePercent.value)
+        if (cost <= 0L) {
+            showToast("Araç bakımı zaten kusursuz durumda (%100)!", "#4F6F61")
+            return
+        }
+        if (profile.money < cost) {
+            showToast("Oto servis bakımı için $cost ₺ gerekiyor.", "#A84A35")
+            return
+        }
+        _carMaintenancePercent.value = 100
+        persistVehicleStats()
+        _activeVehicleSession.value?.let { s ->
+            if (s.kind == VehicleKind.CAR) {
+                _activeVehicleSession.value = s.copy(maintenancePercent = 100, statusText = "Bakım tamamlandı")
+            }
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - cost)))
+        }
+        showToast("Oto bakım tamamlandı (-$cost ₺) · %100", "#2F6E7E")
     }
 
     fun toggleHeadlights() {
@@ -7926,7 +8349,10 @@ class GameViewModel(
                 showToast("Haydarpaşa & Sirkeci Garı peronuna indin.", "#C99A4E")
             } else {
                 v.currentSpeed = 0f
-                // Charge modest taxi fare if player rode a taxi
+                if (v.kind == VehicleKind.CAR) {
+                    persistVehicleStats()
+                }
+                // Charge taxi fare if player rode a taxi
                 if (v.kind == VehicleKind.TAXI && session.taxiMeterFare > 0L) {
                     val profile = (profileState.value as? ProfileUiState.Ready)?.profile
                     if (profile != null) {
@@ -7934,13 +8360,20 @@ class GameViewModel(
                         viewModelScope.launch {
                             repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - fare)))
                         }
-                        showToast("Araç park edildi · Taksi ücreti: ${fare} ₺", "#C99A4E")
+                        showToast("Taksiden indin · Taksimetre: ${fare} ₺", "#C99A4E")
                     }
+                } else if (v.kind == VehicleKind.MINIBUS) {
+                    val stopName = TransitStop.MINIBUS_LOOP.getOrNull(session.currentStopIndex)?.label ?: "durak"
+                    showToast("Dolmuştan indin ($stopName).", "#4F6F61")
                 } else {
                     showToast("Araç güvenle park edildi.", "#4F6F61")
                 }
                 // Step cleanly onto sidewalk/side clear of road
-                val exitZ = if (v.z > 8.5f && v.z < 13f) 7.9f else (v.z - 1.5f).coerceIn(-34f, 20.5f)
+                val exitZ = when {
+                    v.z < -6f -> -12.8f
+                    v.z > 8.5f && v.z < 13f -> 7.9f
+                    else -> (v.z - 1.5f).coerceIn(-34f, 20.5f)
+                }
                 _playerX.value = v.x.coerceIn(-52f, 52f)
                 _playerZ.value = exitZ
             }
@@ -8012,16 +8445,24 @@ class GameViewModel(
                 return
             }
         }
-        // Check nearest car or taxi within walking reach
+        // Check nearest car, taxi, or dolmuş/minibüs within walking reach
         val nearCar = vehicles
-            .filter { it.kind == VehicleKind.CAR || it.kind == VehicleKind.TAXI }
+            .filter { it.kind == VehicleKind.CAR || it.kind == VehicleKind.TAXI || it.kind == VehicleKind.MINIBUS }
             .minByOrNull { hypot(it.x - px, it.z - pz) }
-        if (nearCar != null && hypot(nearCar.x - px, nearCar.z - pz) <= 4.4f) {
+        if (nearCar != null && hypot(nearCar.x - px, nearCar.z - pz) <= 4.8f) {
             _vehiclePrompt.value = VehiclePrompt(
                 vehicleId = nearCar.id,
                 kind = nearCar.kind,
-                label = if (nearCar.kind == VehicleKind.TAXI) "Taksiye Bin" else "Arabayı Sür",
-                subLabel = "Direksiyon & otomatik park"
+                label = when (nearCar.kind) {
+                    VehicleKind.TAXI -> "Taksiye Bin"
+                    VehicleKind.MINIBUS -> "Dolmuşa Bin (22 ₺)"
+                    else -> "Arabayı Sür"
+                },
+                subLabel = when (nearCar.kind) {
+                    VehicleKind.MINIBUS -> "Kadıköy–Moda · İnecek var!"
+                    VehicleKind.TAXI -> "Taksimetre & şoförlü rota"
+                    else -> "Direksiyon & otomatik park"
+                }
             )
             return
         }
@@ -8036,8 +8477,158 @@ class GameViewModel(
         when (v.kind) {
             VehicleKind.FERRY -> stepFerrySession(v, session, rawDt)
             VehicleKind.EXPRESS_TRAIN -> stepTrainSession(v, session, rawDt)
+            VehicleKind.MINIBUS -> stepMinibusPassengerSession(v, session, rawDt)
+            VehicleKind.TAXI -> if (session.rideMode == VehicleRideMode.PASSENGER) {
+                stepTaxiPassengerSession(v, session, rawDt)
+            } else {
+                stepCarDrivingSession(v, session, rawDt, nowMs)
+            }
             else -> stepCarDrivingSession(v, session, rawDt, nowMs)
         }
+    }
+
+    private fun stepMinibusPassengerSession(v: VehicleState, session: ActiveVehicleSession, rawDt: Float) {
+        val stops = TransitStop.MINIBUS_LOOP
+        val currentIdx = session.currentStopIndex.coerceIn(0, stops.lastIndex)
+        val nextIdx = session.nextStopIndex.coerceIn(0, stops.lastIndex)
+        val target = stops[nextIdx]
+        val traffic = TransitCalculator.trafficForTimeMood(_timeMood.value)
+
+        if (transitStopPauseSec > 0f) {
+            transitStopPauseSec -= rawDt
+            v.currentSpeed = 0f
+            v.braking = true
+            _activeVehicleSession.value = session.copy(
+                speedDisplay = 0,
+                trafficDensity = traffic,
+                statusText = "${stops[currentIdx].label} durağında yolcu alınıyor..."
+            )
+            return
+        }
+
+        val dx = target.roadX - v.x
+        val dz = target.roadZ - v.z
+        val dist = hypot(dx, dz)
+        val baseSpeed = 6.8f * traffic.speedMultiplier
+        val moveStep = baseSpeed * rawDt
+
+        if (dist <= moveStep + 0.8f) {
+            v.x = target.roadX
+            v.z = target.roadZ
+            v.currentSpeed = 0f
+            v.braking = true
+            _playerX.value = v.x
+            _playerZ.value = v.z
+            if (session.stopRequested || session.targetStop == target) {
+                _activeVehicleSession.value = session.copy(
+                    currentStopIndex = nextIdx,
+                    routeProgress = 1f,
+                    routeEtaSec = 0,
+                    speedDisplay = 0
+                )
+                showToast("${target.label} durağına gelindi, iniliyor!", "#4F6F61")
+                exitVehicle()
+                return
+            }
+            val followingIdx = TransitCalculator.nextLoopStopIndex(nextIdx)
+            val followingStop = stops[followingIdx]
+            rideStartX = v.x
+            rideStartZ = v.z
+            rideTotalDist = hypot(followingStop.roadX - v.x, followingStop.roadZ - v.z).coerceAtLeast(8f)
+            transitStopPauseSec = 2.0f
+            _activeVehicleSession.value = session.copy(
+                currentStopIndex = nextIdx,
+                nextStopIndex = followingIdx,
+                speedDisplay = 0,
+                routeProgress = 0f,
+                routeEtaSec = (rideTotalDist / baseSpeed.coerceAtLeast(1f)).toInt().coerceAtLeast(2),
+                trafficDensity = traffic,
+                statusText = "${target.label} · Sonraki durak: ${followingStop.label}"
+            )
+            return
+        }
+
+        val nx = dx / dist
+        val nz = dz / dist
+        v.x += nx * moveStep
+        v.z += nz * moveStep
+        v.headingRad = atan2(nx, nz)
+        v.currentSpeed = baseSpeed
+        v.braking = false
+        v.pitchDeg = 0f
+        v.rollDeg = 0f
+        _playerX.value = v.x
+        _playerZ.value = v.z
+        _playerFacing.value = v.headingRad
+        val camYaw = v.headingRad + kotlin.math.PI.toFloat()
+        _cameraYaw.value += normalizeAngleRad(camYaw - _cameraYaw.value) * (rawDt * 2.8f).coerceAtMost(0.45f)
+
+        val progress = (1f - (dist / rideTotalDist)).coerceIn(0f, 1f)
+        val etaSec = (dist / baseSpeed.coerceAtLeast(1f)).toInt().coerceAtLeast(1)
+        _activeVehicleSession.value = session.copy(
+            speedDisplay = (baseSpeed * 5.0f).toInt(),
+            trafficDensity = traffic,
+            routeProgress = progress,
+            routeEtaSec = etaSec,
+            statusText = if (session.stopRequested) {
+                "İnecek var! ${target.label} durağına $etaSec sn"
+            } else {
+                "${target.label} yönünde · $etaSec sn"
+            }
+        )
+    }
+
+    private fun stepTaxiPassengerSession(v: VehicleState, session: ActiveVehicleSession, rawDt: Float) {
+        val target = session.targetStop ?: TransitStop.MODA_EV
+        val traffic = TransitCalculator.trafficForTimeMood(_timeMood.value)
+        val dx = target.roadX - v.x
+        val dz = target.roadZ - v.z
+        val dist = hypot(dx, dz)
+        val cruiseSpeed = 9.4f * traffic.speedMultiplier
+        val moveStep = cruiseSpeed * rawDt
+
+        if (dist <= moveStep + 0.8f) {
+            v.x = target.roadX
+            v.z = target.roadZ
+            v.currentSpeed = 0f
+            v.braking = true
+            taxiDistanceAccum += dist
+            val finalFare = TransitCalculator.computeTaxiFare(taxiDistanceAccum, traffic)
+            _activeVehicleSession.value = session.copy(
+                taxiMeterFare = finalFare,
+                routeProgress = 1f,
+                routeEtaSec = 0,
+                speedDisplay = 0
+            )
+            exitVehicle()
+            return
+        }
+
+        val nx = dx / dist
+        val nz = dz / dist
+        v.x += nx * moveStep
+        v.z += nz * moveStep
+        v.headingRad = atan2(nx, nz)
+        v.currentSpeed = cruiseSpeed
+        v.braking = false
+        taxiDistanceAccum += moveStep
+        _playerX.value = v.x
+        _playerZ.value = v.z
+        _playerFacing.value = v.headingRad
+        val camYaw = v.headingRad + kotlin.math.PI.toFloat()
+        _cameraYaw.value += normalizeAngleRad(camYaw - _cameraYaw.value) * (rawDt * 3.0f).coerceAtMost(0.45f)
+
+        val progress = (1f - (dist / rideTotalDist)).coerceIn(0f, 1f)
+        val etaSec = (dist / cruiseSpeed.coerceAtLeast(1f)).toInt().coerceAtLeast(1)
+        val meterFare = TransitCalculator.computeTaxiFare(taxiDistanceAccum, traffic)
+        _activeVehicleSession.value = session.copy(
+            speedDisplay = (cruiseSpeed * 5.2f).toInt(),
+            trafficDensity = traffic,
+            routeProgress = progress,
+            routeEtaSec = etaSec,
+            taxiMeterFare = meterFare,
+            statusText = "${target.label} · $etaSec sn · Taksimetre: $meterFare ₺"
+        )
     }
 
     private fun stepCarDrivingSession(
@@ -8046,10 +8637,19 @@ class GameViewModel(
         rawDt: Float,
         nowMs: Long
     ) {
+        val traffic = TransitCalculator.trafficForTimeMood(_timeMood.value)
+        val ownSpec = ROAD_VEHICLE_SPECS[_activeOwnCarType.value] ?: ROAD_VEHICLE_SPECS[LuxuryVehicleType.SPORTS_CAR]!!
         var throttle = driveThrottleInput
         var steer = driveSteerInput
         var autoTarget = session.autoDriveTarget
         var status = session.statusText
+
+        // Prevent driving own car when tank is completely empty
+        if (v.kind == VehicleKind.CAR && _carFuelPercent.value <= 0 && throttle > 0.05f) {
+            throttle = 0f
+            autoTarget = null
+            status = "Yakıt bitti! Yakıt doldur."
+        }
 
         // Auto-drive toward chosen venue roadside drop-off and auto-park
         if (autoTarget != null) {
@@ -8088,7 +8688,11 @@ class GameViewModel(
         }
 
         // Smooth acceleration, engine drag & braking physics
-        val maxFwd = 13.5f
+        val maxFwd = if (v.kind == VehicleKind.CAR) {
+            (ownSpec.topSpeedKmh / 6.2f).coerceIn(10f, 19f) * traffic.speedMultiplier
+        } else {
+            13.5f * traffic.speedMultiplier
+        }
         val maxRev = -4.8f
         val accelRate = 8.2f
         val brakeRate = 15.0f
@@ -8130,7 +8734,6 @@ class GameViewModel(
         if (kotlin.math.abs(steer) > 0.05f && kotlin.math.abs(speed) > 0.15f) {
             v.headingRad = normalizeAngleRad(v.headingRad - steer * turnRate * speedFactor * turnDir * rawDt)
         } else if (session.laneAssist && kotlin.math.abs(speed) > 1.2f && autoTarget == null) {
-            // Softly straighten toward nearest cardinal road direction
             val step = (kotlin.math.PI * 0.5).toFloat()
             val nearest = kotlin.math.round(v.headingRad / step) * step
             val diff = normalizeAngleRad(nearest - v.headingRad)
@@ -8188,6 +8791,19 @@ class GameViewModel(
         if (!blocked) {
             val stepDist = hypot(nextX - v.x, nextZ - v.z)
             if (v.kind == VehicleKind.TAXI) taxiDistanceAccum += stepDist
+            if (v.kind == VehicleKind.CAR && stepDist > 0f) {
+                carDistanceSinceSave += stepDist
+                if (carDistanceSinceSave >= 18f) {
+                    val prevFuel = _carFuelPercent.value
+                    _carFuelPercent.value = TransitCalculator.computeFuelAfterTrip(prevFuel, carDistanceSinceSave * 2.5f, ownSpec)
+                    _carMaintenancePercent.value = TransitCalculator.computeMaintenanceAfterTrip(_carMaintenancePercent.value, carDistanceSinceSave * 1.4f, ownSpec)
+                    carDistanceSinceSave = 0f
+                    if (prevFuel > 20 && _carFuelPercent.value <= 20) {
+                        showToast("Yakıt azalıyor (%${_carFuelPercent.value})! Yakıt doldurmayı unutma.", "#A84A35")
+                    }
+                    persistVehicleStats()
+                }
+            }
             v.x = nextX
             v.z = nextZ
             v.currentSpeed = speed
@@ -8207,13 +8823,17 @@ class GameViewModel(
         }
 
         val kmh = (kotlin.math.abs(v.currentSpeed) * 5.2f).toInt()
-        val fare = if (v.kind == VehicleKind.TAXI) (15L + (taxiDistanceAccum * 1.4f).toLong()) else 0L
+        val fare = if (v.kind == VehicleKind.TAXI) TransitCalculator.computeTaxiFare(taxiDistanceAccum, traffic) else 0L
         _activeVehicleSession.value = session.copy(
             speedDisplay = kmh,
             autoDriveTarget = autoTarget,
             nearCollisionWarning = blocked,
             pedestrianWarning = pedWarn,
+            fuelPercent = _carFuelPercent.value,
+            maintenancePercent = _carMaintenancePercent.value,
+            trafficDensity = traffic,
             statusText = when {
+                v.kind == VehicleKind.CAR && _carFuelPercent.value <= 0 -> "Yakıt bitti! Yakıt doldur."
                 pedWarn -> "Yaya / kedi için yavaşlandı"
                 blocked -> "Bina / ev koruma sınırı"
                 else -> status
@@ -9056,6 +9676,13 @@ class GameViewModel(
 
     fun buyVehicle(vehicle: LuxuryVehicleType) {
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (_ownedVehicles.value.contains(vehicle.name)) {
+            if (vehicle in ROAD_VEHICLE_SPECS) {
+                _activeOwnCarType.value = vehicle
+                showToast("${vehicle.label} garajdan seçildi!", "#2F6E7E")
+            }
+            return
+        }
         if (profile.money < vehicle.price) {
             showToast("Yetersiz bakiye! ${vehicle.label} için ₺${vehicle.price} gerekiyor.", "#D64545")
             return
@@ -9067,8 +9694,18 @@ class GameViewModel(
                 list.add(vehicle.name)
                 _ownedVehicles.value = list
             }
+            if (vehicle in ROAD_VEHICLE_SPECS) {
+                _activeOwnCarType.value = vehicle
+            }
+            repository.setInventoryStateValue(
+                userId = currentUserId,
+                category = InventoryCategory.FURNITURE,
+                refKey = "vehicle_own_${vehicle.name}",
+                title = vehicle.label,
+                value = vehicle.price
+            )
             repository.updateProfileFields(currentUserId, mapOf("money" to newMoney, "reputation" to (profile.reputation + vehicle.prestigeBonus / 5)))
-            showToast("${vehicle.label} garaja eklendi! Prestij arttı.", "#C99A4E")
+            showToast("${vehicle.label} garaja eklendi ve buluta kaydedildi! Prestij arttı.", "#C99A4E")
         }
     }
 

@@ -1229,20 +1229,24 @@ class FurnitureAndCity3DRenderer(
         val isTrain = v.kind == VehicleKind.EXPRESS_TRAIN
         val isTram = v.kind == VehicleKind.TRAM
         val isTaxi = v.kind == VehicleKind.TAXI
+        val isMinibus = v.kind == VehicleKind.MINIBUS
         val length = when {
             isFerry -> 9.4f
             isTrain -> 11.4f
             isTram -> 5.2f
+            isMinibus -> 4.65f
             else -> 2.85f
         }
         val width = when {
             isFerry -> 3.2f
             isTrain -> 2.4f
+            isMinibus -> 1.72f
             else -> 1.48f
         }
         val yBase = when {
             isFerry -> 0.38f + v.bobOffset
             isTrain -> 0.42f + v.bobOffset
+            isMinibus -> 0.56f
             else -> 0.48f
         }
 
@@ -1292,19 +1296,51 @@ class FurnitureAndCity3DRenderer(
             shader.buildModelMatrix(
                 v.x, yBase, v.z,
                 rotYDeg = rotY, rotXDeg = v.pitchDeg, rotZDeg = v.rollDeg,
-                sx = width, sy = 0.54f, sz = length
+                sx = width, sy = if (isMinibus) 0.72f else 0.54f, sz = length
             ),
             body, specular = 0.55f
         )
 
-        // Car / Taxi / Tram cabin glasshouse
+        // Car / Taxi / Minibüs / Tram cabin glasshouse
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(v.x, yBase + 0.48f, v.z, rotYDeg = rotY, rotXDeg = v.pitchDeg, rotZDeg = v.rollDeg, sx = width * 0.84f, sy = 0.48f, sz = length * 0.58f),
-                floatArrayOf(0.80f, 0.89f, 0.96f, 1f), specular = 0.85f
-            )
-            // Classic yellow roof TAKSİ beacon sign
-            if (isTaxi) {
+            shader.buildModelMatrix(
+                v.x,
+                yBase + if (isMinibus) 0.64f else 0.48f,
+                v.z,
+                rotYDeg = rotY,
+                rotXDeg = v.pitchDeg,
+                rotZDeg = v.rollDeg,
+                sx = if (isMinibus) width * 0.94f else width * 0.84f,
+                sy = if (isMinibus) 0.58f else 0.48f,
+                sz = if (isMinibus) length * 0.88f else length * 0.58f
+            ),
+            if (isMinibus) floatArrayOf(0.74f, 0.84f, 0.92f, 1f) else floatArrayOf(0.80f, 0.89f, 0.96f, 1f),
+            specular = 0.85f
+        )
+            if (isMinibus) {
+                // Cream roof + Kadıköy-Moda side stripe + glowing destination board
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(v.x, yBase + 0.98f, v.z, rotYDeg = rotY, rotXDeg = v.pitchDeg, rotZDeg = v.rollDeg, sx = width * 0.96f, sy = 0.16f, sz = length * 0.92f),
+                    floatArrayOf(0.98f, 0.94f, 0.82f, 1f), specular = 0.4f
+                )
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(v.x, yBase + 0.16f, v.z, rotYDeg = rotY, sx = width + 0.04f, sy = 0.14f, sz = length + 0.02f),
+                    floatArrayOf(0.16f, 0.42f, 0.50f, 1f), specular = 0.35f
+                )
+                val signX = v.x + fwdX * (length * 0.36f)
+                val signZ = v.z + fwdZ * (length * 0.36f)
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(signX, yBase + 1.14f, signZ, rotYDeg = rotY, sx = 0.96f, sy = 0.22f, sz = 0.16f),
+                    floatArrayOf(1.0f, 0.82f, 0.26f, 1f),
+                    specular = 0.4f,
+                    emission = if (v.headlightsOn) 0.9f else 0.45f
+                )
+            } else if (isTaxi) {
+                // Classic yellow roof TAKSİ beacon sign
                 shader.drawMesh(
                     meshes.cube, vpMatrix,
                     shader.buildModelMatrix(v.x, yBase + 0.82f, v.z, rotYDeg = rotY, sx = 0.52f, sy = 0.18f, sz = 0.24f),
