@@ -4,7 +4,9 @@ import android.content.Context
 import android.os.Build
 import com.example.data.model.ChatMessage
 import com.example.data.model.FurnitureKind
+import com.example.data.model.HomeFloorStyle
 import com.example.data.model.HomeWallSegment
+import com.example.data.model.HomeWallStyle
 import com.example.data.model.InventoryCategory
 import com.example.data.model.InventoryItem
 import com.example.data.model.LiteraryBackground
@@ -25,7 +27,9 @@ import com.example.data.model.WallOrientation
 import com.example.data.model.appearanceFromJson
 import com.example.data.model.buildStarterHouseFurniture
 import com.example.data.model.buildStarterHouseWalls
+import com.example.data.model.parseWorldMetaFromAppearanceJson
 import com.example.data.model.toAppearanceParams
+import com.example.data.remote.CloudUserProfileDoc
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +87,16 @@ class LocalInkDreamsRepository(
                 )
             }
         }
+
+    suspend fun getActiveUserIdOnce(): String? = dao.getActiveUserId()
+
+    suspend fun hasLocalProfile(userId: String): Boolean = dao.getProfile(userId) != null
+
+    suspend fun isCloudAccountId(userId: String): Boolean {
+        val acc = dao.getAccountById(userId)
+        if (acc != null) return isCloudAccount(acc)
+        return userId.isNotBlank() && !userId.startsWith("usr_") && !userId.startsWith("gst_")
+    }
 
     suspend fun getAccountSummary(userId: String): LocalAccountEntity? = dao.getAccountById(userId)
 
@@ -513,13 +527,23 @@ class LocalInkDreamsRepository(
 
     suspend fun activateCloudAccount(uid: String, displayName: String): Result<String> {
         return try {
+            if (uid.isBlank()) {
+                return Result.failure(IllegalArgumentException("Geçersiz Google kullanıcı kimliği."))
+            }
             ensureWorldSeeded()
+            val cleanName = displayName.trim().ifBlank { "Bulut Yazarı" }.take(40)
             val existing = dao.getAccountById(uid)
             if (existing == null) {
-                val cleanName = displayName.trim().ifBlank { "Bulut Yazarı" }.take(40)
+                val baseUsername = "cloud_${uid.lowercase(Locale.ROOT)}"
+                val colliding = dao.getAccountByUsername(baseUsername)
+                val safeUsername = if (colliding == null || colliding.userId == uid) {
+                    baseUsername
+                } else {
+                    "cloud_${uid.lowercase(Locale.ROOT)}_${System.currentTimeMillis()}"
+                }
                 val account = LocalAccountEntity(
                     userId = uid,
-                    username = "cloud_${uid.take(8).lowercase()}",
+                    username = safeUsername,
                     displayName = cleanName,
                     passwordHash = "",
                     salt = "",
@@ -527,6 +551,8 @@ class LocalInkDreamsRepository(
                     createdAtMs = System.currentTimeMillis()
                 )
                 dao.upsertAccount(account)
+            } else if (existing.displayName.isBlank() && cleanName.isNotBlank()) {
+                dao.upsertAccount(existing.copy(displayName = cleanName))
             }
             dao.setActiveSession(ActiveSessionEntity(id = 1, activeUserId = uid))
             Result.success(uid)
@@ -1237,6 +1263,181 @@ class LocalInkDreamsRepository(
     suspend fun importBackupJson(userId: String, rawJson: String): Result<BackupImportSummary> =
         GameBackupManager.importBackupJson(userId, rawJson, dao)
 
+    suspend fun restoreFullAccountFromCloud(
+        userId: String,
+        cloudProfile: CloudUserProfileDoc?,
+        cloudCharacters: List<SavedCharacter>,
+        cloudInventory: List<InventoryItem>,
+        cloudFurniture: List<PlacedFurniture>,
+        cloudWalls: List<HomeWallSegment>,
+        cloudManuscripts: List<Manuscript>
+    ): Result<Int> {
+        return try {
+            ensureWorldSeeded()
+            var restoredCount = 0
+
+            // 1. Restore character slots first (if cloud has newer/missing entries)
+            val normalizedChars = cloudCharacters.map { it.copy(userId = userId) }
+            for (ch in normalizedChars) {
+                if (ch.id.isBlank()) continue
+                val existingChar = dao.getSavedCharacter(ch.id)
+                if (existingChar == null || ch.updatedAtMs > existingChar.updatedAtMs) {
+                    dao.upsertSavedCharacter(ch.toEntity(ch.updatedAtMs.coerceAtLeast(System.currentTimeMillis())))
+                    restoredCount++
+                }
+            }
+
+            val activeCloudChar = normalizedChars.firstOrNull { it.isActive }
+                ?: normalizedChars.firstOrNull()
+
+            // 2. Restore or merge player profile
+            val localProfile = dao.getProfile(userId)
+            val cloudUpdatedMs = maxOf(
+                cloudProfile?.updatedAt?.toDate()?.time ?: 0L,
+                activeCloudChar?.updatedAtMs ?: 0L
+            ).coerceAtLeast(System.currentTimeMillis())
+
+            val hasCloudAccountData = cloudProfile != null ||
+                activeCloudChar != null ||
+                cloudInventory.isNotEmpty() ||
+                cloudFurniture.isNotEmpty() ||
+                cloudWalls.isNotEmpty() ||
+                cloudManuscripts.isNotEmpty()
+
+            if (localProfile == null && hasCloudAccountData) {
+                val rawCharApp = activeCloudChar?.appearanceJson.orEmpty()
+                val rawProfApp = cloudProfile?.appearanceJson.orEmpty()
+                val preferredAppJson = rawCharApp.ifBlank { rawProfApp }.ifBlank { rawProfApp }
+                val worldMeta = parseWorldMetaFromAppearanceJson(rawProfApp)
+                    ?: parseWorldMetaFromAppearanceJson(rawCharApp)
+                val appear = appearanceFromJson(preferredAppJson)
+
+                val resolvedFullName = (cloudProfile?.fullName?.ifBlank { activeCloudChar?.fullName.orEmpty() }
+                    ?: activeCloudChar?.fullName.orEmpty()).trim().take(50).ifBlank { "Yazar" }
+                val resolvedPenName = (cloudProfile?.penName?.ifBlank { activeCloudChar?.penName.orEmpty() }
+                    ?: activeCloudChar?.penName.orEmpty()).trim().take(50).ifBlank { resolvedFullName }
+                val resolvedBackground = (cloudProfile?.background?.ifBlank { activeCloudChar?.background.orEmpty() }
+                    ?: activeCloudChar?.background.orEmpty()).take(40).ifBlank { "ROMANCI" }
+
+                val reconstructed = PlayerProfile(
+                    id = userId,
+                    userId = userId,
+                    fullName = resolvedFullName,
+                    penName = resolvedPenName,
+                    gender = activeCloudChar?.gender?.ifBlank { "WOMAN" } ?: "WOMAN",
+                    bodyFrame = activeCloudChar?.bodyFrame?.ifBlank { appear.genderFrame } ?: appear.genderFrame,
+                    clothingPreference = activeCloudChar?.clothingPreference?.ifBlank { "EVERYTHING" } ?: "EVERYTHING",
+                    facialHair = appear.facialHair,
+                    background = resolvedBackground,
+                    aspiration = activeCloudChar?.aspiration?.ifBlank { "BESTSELLER" } ?: "BESTSELLER",
+                    personalityTraits = activeCloudChar?.personalityTraits.orEmpty(),
+                    careerId = activeCloudChar?.careerId?.ifBlank { "WRITER" } ?: "WRITER",
+                    money = (cloudProfile?.money ?: 1500L).coerceIn(0L, 100_000_000L),
+                    reputation = (cloudProfile?.reputation ?: 10L).toInt().coerceIn(0, 1_000_000),
+                    readers = (cloudProfile?.readers ?: 0L).toInt().coerceIn(0, 100_000_000),
+                    posX = cloudProfile?.posX ?: -1.8,
+                    posZ = cloudProfile?.posZ ?: 4.0,
+                    facing = cloudProfile?.facing ?: 0.0,
+                    bodyHeight = appear.bodyHeight,
+                    bodyBuild = appear.bodyBuild,
+                    shoulderWidth = appear.shoulderWidth,
+                    faceRoundness = appear.faceRoundness,
+                    skinTone = appear.skinTone,
+                    hairStyle = appear.hairStyle,
+                    hairColor = appear.hairColor,
+                    eyeColor = appear.eyeColor,
+                    outfitStyle = appear.outfitStyle,
+                    outfitColor = appear.outfitColor,
+                    glassesOn = appear.glassesOn,
+                    spouseName = cloudProfile?.spouseName.orEmpty(),
+                    homeFloorStyle = worldMeta?.homeFloorStyle?.ifBlank { HomeFloorStyle.OAK_PARQUET.name }
+                        ?: HomeFloorStyle.OAK_PARQUET.name,
+                    homeWallStyle = worldMeta?.homeWallStyle?.ifBlank { HomeWallStyle.WARM_PLASTER.name }
+                        ?: HomeWallStyle.WARM_PLASTER.name,
+                    homeTier = (cloudProfile?.homeTier ?: (worldMeta?.homeTier?.toLong() ?: 1L)).toInt().coerceIn(1, 5),
+                    homeRegionId = worldMeta?.homeRegionId?.ifBlank { "MODA" } ?: "MODA",
+                    appearanceJson = preferredAppJson.take(2500),
+                    lastSeenMs = cloudUpdatedMs,
+                    createdAtMs = cloudProfile?.createdAt?.toDate()?.time ?: cloudUpdatedMs,
+                    updatedAtMs = cloudUpdatedMs
+                )
+                dao.upsertProfile(reconstructed.toEntity(cloudUpdatedMs))
+                restoredCount++
+
+                // Ensure at least 1 active SavedCharacter exists locally if cloud only had users/{uid} doc
+                if (dao.getSavedCharacters(userId).isEmpty()) {
+                    dao.upsertSavedCharacter(
+                        SavedCharacter(
+                            id = "chr_${userId.take(10)}_${cloudUpdatedMs}",
+                            userId = userId,
+                            slotName = "Karakter 1",
+                            fullName = reconstructed.fullName,
+                            penName = reconstructed.penName,
+                            gender = reconstructed.gender,
+                            bodyFrame = reconstructed.bodyFrame,
+                            clothingPreference = reconstructed.clothingPreference,
+                            background = reconstructed.background,
+                            aspiration = reconstructed.aspiration,
+                            careerId = reconstructed.careerId,
+                            personalityTraits = reconstructed.personalityTraits,
+                            appearanceJson = reconstructed.appearanceJson,
+                            isActive = true,
+                            createdAtMs = reconstructed.createdAtMs,
+                            updatedAtMs = cloudUpdatedMs
+                        ).toEntity(cloudUpdatedMs)
+                    )
+                }
+
+                dao.getAccountById(userId)?.let { acc ->
+                    if (acc.displayName.isBlank() || acc.displayName == "Bulut Yazarı") {
+                        dao.upsertAccount(acc.copy(displayName = reconstructed.penName.take(40)))
+                    }
+                }
+            } else if (localProfile != null && cloudProfile != null) {
+                val merged = mergeProfileFromCloud(
+                    userId = userId,
+                    cloudMoney = cloudProfile.money,
+                    cloudReputation = cloudProfile.reputation.toInt(),
+                    cloudReaders = cloudProfile.readers.toInt(),
+                    cloudHomeTier = cloudProfile.homeTier.toInt(),
+                    cloudSpouseName = cloudProfile.spouseName,
+                    cloudBackground = cloudProfile.background,
+                    cloudAppearanceJson = cloudProfile.appearanceJson,
+                    cloudUpdatedAtMs = cloudProfile.updatedAt?.toDate()?.time ?: 0L,
+                    cloudFullName = cloudProfile.fullName,
+                    cloudPenName = cloudProfile.penName
+                ).getOrDefault(false)
+                if (merged) restoredCount++
+            }
+
+            // 3. Restore inventory, furniture, walls & manuscripts
+            for (item in cloudInventory) {
+                if (mergeInventoryItemFromCloud(userId, item).getOrDefault(false)) {
+                    restoredCount++
+                }
+            }
+            restoredCount += mergeHomeFurnitureFromCloud(userId, cloudFurniture).getOrDefault(0)
+            restoredCount += mergeHomeWallsFromCloud(userId, cloudWalls).getOrDefault(0)
+            for (ms in cloudManuscripts) {
+                if (mergeManuscriptFromCloud(userId, ms).getOrDefault(false)) {
+                    restoredCount++
+                }
+            }
+
+            if (dao.getProfile(userId) != null) {
+                // Only seed missing starter home parts if both local and cloud are empty
+                ensureStarterHomeSeeded(userId)
+                ensureSimRelationshipsSeeded(userId)
+            }
+
+            Result.success(restoredCount)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun mergeProfileFromCloud(
         userId: String,
         cloudMoney: Long,
@@ -1246,21 +1447,46 @@ class LocalInkDreamsRepository(
         cloudSpouseName: String,
         cloudBackground: String,
         cloudAppearanceJson: String,
-        cloudUpdatedAtMs: Long
+        cloudUpdatedAtMs: Long,
+        cloudFullName: String = "",
+        cloudPenName: String = ""
     ): Result<Boolean> {
         return try {
             val local = dao.getProfile(userId) ?: return Result.success(false)
             val cloudIsNewer = cloudUpdatedAtMs > local.updatedAtMs + 2_000L
+            val cloudNotOlder = cloudUpdatedAtMs >= local.updatedAtMs - 2_000L
             val localLooksFreshStarter = local.money <= 1_800L && local.reputation <= 15 && local.homeTier <= 1 && local.readers <= 10
             val cloudHasProgress = cloudMoney > local.money || cloudReputation > local.reputation || cloudHomeTier > local.homeTier || cloudReaders > local.readers
-            if (!cloudIsNewer && !(localLooksFreshStarter && cloudHasProgress)) {
+            val needsMetadataBackfill = cloudNotOlder && (
+                (local.appearanceJson.isBlank() && cloudAppearanceJson.isNotBlank()) ||
+                    (local.spouseName.isBlank() && cloudSpouseName.isNotBlank())
+                )
+            if (!cloudIsNewer && !(localLooksFreshStarter && cloudHasProgress) && !needsMetadataBackfill) {
                 return Result.success(false)
             }
+            val worldMeta = parseWorldMetaFromAppearanceJson(cloudAppearanceJson)
             val updated = local.copy(
+                fullName = local.fullName.ifBlank { cloudFullName.take(50) },
+                penName = local.penName.ifBlank { cloudPenName.take(50) },
                 money = maxOf(local.money, cloudMoney.coerceIn(0L, 100_000_000L)),
                 reputation = maxOf(local.reputation, cloudReputation.coerceIn(0, 1_000_000)),
                 readers = maxOf(local.readers, cloudReaders.coerceIn(0, 100_000_000)),
                 homeTier = maxOf(local.homeTier, cloudHomeTier.coerceIn(1, 5)),
+                homeFloorStyle = if (cloudIsNewer && worldMeta != null && worldMeta.homeFloorStyle.isNotBlank()) {
+                    worldMeta.homeFloorStyle
+                } else {
+                    local.homeFloorStyle
+                },
+                homeWallStyle = if (cloudIsNewer && worldMeta != null && worldMeta.homeWallStyle.isNotBlank()) {
+                    worldMeta.homeWallStyle
+                } else {
+                    local.homeWallStyle
+                },
+                homeRegionId = if (cloudIsNewer && worldMeta != null && worldMeta.homeRegionId.isNotBlank()) {
+                    worldMeta.homeRegionId
+                } else {
+                    local.homeRegionId
+                },
                 spouseName = local.spouseName.ifBlank { cloudSpouseName.take(60) },
                 background = local.background.ifBlank { cloudBackground.take(40) },
                 appearanceJson = if (local.appearanceJson.isBlank() && cloudAppearanceJson.isNotBlank()) {

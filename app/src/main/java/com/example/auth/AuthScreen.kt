@@ -117,6 +117,7 @@ import com.example.ui.theme.InkNavyDeep
 import com.example.ui.theme.MarmaraTeal
 import com.example.ui.theme.ParchmentLight
 import com.example.ui.theme.Terracotta
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
@@ -132,6 +133,21 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 private const val TAG = "Auth"
+private const val AUTH_PREFS_NAME = "ink_dreams_auth_prefs"
+private const val KEY_EXPLICIT_SIGN_OUT = "explicit_sign_out"
+
+fun isExplicitSignOut(context: Context): Boolean =
+    context.applicationContext
+        .getSharedPreferences(AUTH_PREFS_NAME, Context.MODE_PRIVATE)
+        .getBoolean(KEY_EXPLICIT_SIGN_OUT, false)
+
+fun setExplicitSignOut(context: Context, signedOut: Boolean) {
+    context.applicationContext
+        .getSharedPreferences(AUTH_PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean(KEY_EXPLICIT_SIGN_OUT, signedOut)
+        .apply()
+}
 
 private tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -143,6 +159,48 @@ private fun resolveWebClientId(context: Context): String? =
     runCatching { context.getString(R.string.default_web_client_id) }
         .getOrNull()
         ?.takeIf { it.isNotBlank() }
+
+suspend fun attemptAutoSignIn(
+    context: Context,
+    credentialManager: CredentialManager
+): String? {
+    val activity = context.findActivity() ?: return null
+    val appCtx = context.applicationContext
+    if (FirebaseApp.getApps(appCtx).isEmpty()) {
+        runCatching { FirebaseApp.initializeApp(appCtx) }
+    }
+    if (FirebaseApp.getApps(appCtx).isEmpty()) return null
+    val existingUid = Firebase.auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+    if (existingUid != null) return existingUid
+    val clientId = resolveWebClientId(context) ?: return null
+    val googleIdOption = GetGoogleIdOption.Builder()
+        .setFilterByAuthorizedAccounts(true)
+        .setServerClientId(clientId)
+        .setAutoSelectEnabled(true)
+        .build()
+    val request = GetCredentialRequest.Builder()
+        .addCredentialOption(googleIdOption)
+        .build()
+    return try {
+        val cred = credentialManager.getCredential(activity, request).credential
+        if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+            val authRes = Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+            authRes.user?.uid?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+    } catch (e: GetCredentialCancellationException) {
+        null
+    } catch (e: NoCredentialException) {
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Silent Google auto-sign-in skipped: ${e.message}")
+        null
+    }
+}
 
 fun onGoogleSignInClicked(
     context: Context,
@@ -182,6 +240,7 @@ fun onGoogleSignInClicked(
                 if (uid == null) {
                     onAuthError("Google oturum kimliği alınamadı. Lütfen tekrar dene.")
                 } else {
+                    setExplicitSignOut(appCtx, false)
                     onAuthSuccess(uid)
                 }
             } else {
@@ -275,6 +334,38 @@ fun AuthScreen(
         painterResource(R.drawable.img_moda_auth_hero_1798635457269)
     } else null
 
+    fun launchGoogleSignIn() {
+        val credentialManager = CredentialManager.create(context)
+        isLoading = true
+        errorMessage = null
+        infoMessage = null
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = { uid ->
+                scope.launch {
+                    setExplicitSignOut(context, false)
+                    val displayName = Firebase.auth.currentUser?.displayName ?: "Bulut Yazarı"
+                    val res = repository.activateCloudAccount(uid, displayName)
+                    isLoading = false
+                    res.onSuccess { activatedUid ->
+                        onAuthSuccess(activatedUid)
+                    }.onFailure { err ->
+                        errorMessage = err.localizedMessage ?: "Bulut oturumu başlatılamadı."
+                    }
+                }
+            },
+            onAuthError = { msg ->
+                isLoading = false
+                errorMessage = msg
+            },
+            scope = scope,
+            onAuthCancelled = {
+                isLoading = false
+            }
+        )
+    }
+
     fun handleLogin() {
         if (loginUsername.isBlank()) {
             errorMessage = "Lütfen kullanıcı adını veya mahlasını gir."
@@ -286,6 +377,7 @@ fun AuthScreen(
             val res = repository.loginInGame(loginUsername.trim(), loginPassword)
             isLoading = false
             res.onSuccess { uid ->
+                setExplicitSignOut(context, false)
                 loginPassword = ""
                 onAuthSuccess(uid)
             }.onFailure { err ->
@@ -325,6 +417,7 @@ fun AuthScreen(
             )
             isLoading = false
             res.onSuccess { created ->
+                setExplicitSignOut(context, false)
                 registerPassword = ""
                 registerSecurityAnswer = ""
                 pendingRegisteredUserId = created.userId
@@ -343,6 +436,7 @@ fun AuthScreen(
             val res = repository.quickStartGuest()
             isLoading = false
             res.onSuccess { uid ->
+                setExplicitSignOut(context, false)
                 onAuthSuccess(uid)
             }.onFailure { err ->
                 errorMessage = err.localizedMessage ?: "Hızlı giriş başlatılamadı."
@@ -458,12 +552,14 @@ fun AuthScreen(
                                 scope.launch {
                                     val res = repository.loginQuickSavedAccount(acc.userId)
                                     isLoading = false
-                                    res.onSuccess { uid -> onAuthSuccess(uid) }
-                                        .onFailure { err -> errorMessage = err.localizedMessage }
+                                    res.onSuccess { uid ->
+                                        setExplicitSignOut(context, false)
+                                        onAuthSuccess(uid)
+                                    }.onFailure { err -> errorMessage = err.localizedMessage }
                                 }
                             }
                             acc.username.startsWith("cloud_") -> {
-                                infoMessage = "“${acc.penName.ifBlank { acc.displayName }}” Google ile korunuyor. Lütfen alttaki 'Google ile Çevrimiçi Giriş Yap' düğmesini kullan."
+                                launchGoogleSignIn()
                             }
                             else -> {
                                 pendingUnlockAccount = acc
@@ -950,35 +1046,7 @@ fun AuthScreen(
             // Optional / Secondary Google Cloud Backup (Non-blocking)
             OptionalGoogleBackupRow(
                 isLoading = isLoading,
-                onGoogleSignIn = {
-                    val credentialManager = CredentialManager.create(context)
-                    isLoading = true
-                    errorMessage = null
-                    onGoogleSignInClicked(
-                        context = context,
-                        credentialManager = credentialManager,
-                        onAuthSuccess = { uid ->
-                            scope.launch {
-                                val displayName = Firebase.auth.currentUser?.displayName ?: "Bulut Yazarı"
-                                val res = repository.activateCloudAccount(uid, displayName)
-                                isLoading = false
-                                res.onSuccess { activatedUid ->
-                                    onAuthSuccess(activatedUid)
-                                }.onFailure { err ->
-                                    errorMessage = err.localizedMessage ?: "Bulut oturumu başlatılamadı."
-                                }
-                            }
-                        },
-                        onAuthError = { msg ->
-                            isLoading = false
-                            errorMessage = msg
-                        },
-                        scope = scope,
-                        onAuthCancelled = {
-                            isLoading = false
-                        }
-                    )
-                }
+                onGoogleSignIn = { launchGoogleSignIn() }
             )
         }
 

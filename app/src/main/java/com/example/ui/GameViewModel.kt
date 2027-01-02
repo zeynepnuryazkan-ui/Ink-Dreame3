@@ -207,6 +207,7 @@ import com.example.data.model.discountedTransportFare
 import com.example.data.model.evaluateMayorElection
 import com.example.data.model.policyRoyaltyMultiplier
 import com.example.data.remote.CloudMultiplayerRepository
+import com.example.data.remote.ExistingCloudAccountException
 import com.example.data.remote.LanBookSale
 import com.example.ui.panels.NpcDialogueTopicKey
 import com.example.ui.audio.VehicleAudioPlayer
@@ -214,7 +215,10 @@ import com.example.ui.gl.ForeignPlazaSpot
 import com.example.ui.gl.RayPickResult
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -223,6 +227,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -238,7 +243,21 @@ sealed interface ProfileUiState {
     data object Loading : ProfileUiState
     data object NeedsCharacterCreation : ProfileUiState
     data class Ready(val profile: PlayerProfile) : ProfileUiState
-    data class Error(val message: String) : ProfileUiState
+    data class Error(
+        val message: String,
+        val requiresGoogleSignIn: Boolean = false,
+        val canRetry: Boolean = true
+    ) : ProfileUiState
+}
+
+private sealed interface CloudGateState {
+    data object Checking : CloudGateState
+    data object Verified : CloudGateState
+    data class OfflineFallback(val notice: String) : CloudGateState
+    data class BlockedError(
+        val message: String,
+        val requiresGoogleSignIn: Boolean
+    ) : CloudGateState
 }
 
 enum class ActivePanel {
@@ -317,14 +336,20 @@ data class ActiveHomeActivity(
         get() = if (durationSec <= 0f) 1f else (elapsedSec / durationSec).coerceIn(0f, 1f)
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class GameViewModel(
     private val repository: LocalInkDreamsRepository,
     val currentUserId: String,
-    private val cloudRepository: CloudMultiplayerRepository? = null,
-    private val lanManager: LanMultiplayerManager? = null
+    initialCloudRepository: CloudMultiplayerRepository? = null,
+    private val lanManager: LanMultiplayerManager? = null,
+    private val isCloudAccount: Boolean = false
 ) : ViewModel() {
 
     private val TAG = "GameViewModel"
+
+    private val _cloudRepositoryFlow = MutableStateFlow(initialCloudRepository)
+    private val cloudRepository: CloudMultiplayerRepository?
+        get() = _cloudRepositoryFlow.value
 
     val isCloudConnected: Boolean
         get() = cloudRepository != null
@@ -333,6 +358,7 @@ class GameViewModel(
     val lanPeerCount: StateFlow<Int> = lanManager?.connectedPeerCount ?: MutableStateFlow(0)
 
     private var isSigningOut = false
+    private var cloudVerifiedWritable = !isCloudAccount
     private var lastCloudPresenceSyncMs = 0L
     private var lastCloudProfileSyncMs = 0L
     private var lastCloudPosX = Float.NaN
@@ -341,7 +367,7 @@ class GameViewModel(
     private var lastLanPosX = Float.NaN
     private var lastLanPosZ = Float.NaN
     private var cloudSyncJob: Job? = null
-    private var cloudRestoreAttempted = false
+    private var cloudVerifyJob: Job? = null
     private var lastCloudEconomySyncMs = 0L
     private var lastCloudInventoryDigest = ""
     private var lastCloudFurnitureDigest = ""
@@ -351,11 +377,38 @@ class GameViewModel(
     private val seenCloudEventKeys = HashSet<String>()
     private val promotedBookCooldowns = HashMap<String, Long>()
 
-    val profileState: StateFlow<ProfileUiState> = repository.observeProfile(currentUserId)
-        .map<PlayerProfile?, ProfileUiState> { profile ->
-            if (profile == null) ProfileUiState.NeedsCharacterCreation
-            else ProfileUiState.Ready(profile)
+    private val _cloudGateState = MutableStateFlow<CloudGateState>(
+        if (isCloudAccount) CloudGateState.Checking else CloudGateState.Verified
+    )
+
+    val profileState: StateFlow<ProfileUiState> = combine(
+        repository.observeProfile(currentUserId),
+        _cloudGateState
+    ) { profile, gate ->
+        when (gate) {
+            is CloudGateState.Checking -> ProfileUiState.Loading
+            is CloudGateState.BlockedError -> ProfileUiState.Error(
+                message = gate.message,
+                requiresGoogleSignIn = gate.requiresGoogleSignIn,
+                canRetry = true
+            )
+            is CloudGateState.OfflineFallback, is CloudGateState.Verified -> {
+                if (profile == null) {
+                    if (isCloudAccount && gate is CloudGateState.OfflineFallback) {
+                        ProfileUiState.Error(
+                            message = gate.notice,
+                            requiresGoogleSignIn = cloudRepository == null,
+                            canRetry = true
+                        )
+                    } else {
+                        ProfileUiState.NeedsCharacterCreation
+                    }
+                } else {
+                    ProfileUiState.Ready(profile)
+                }
+            }
         }
+    }
         .catch { error ->
             if (error is CancellationException) throw error
             Log.w(TAG, "Profile flow error", error)
@@ -387,45 +440,53 @@ class GameViewModel(
         .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    private val remotePlayersFlow = (cloudRepository?.observeOnlinePlayers() ?: flowOf(emptyList()))
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            Log.w(TAG, "Cloud presence stream warning", firestoreError ?: error)
-            emit(emptyList())
-        }
+    private val remotePlayersFlow = _cloudRepositoryFlow.flatMapLatest { cloud ->
+        (cloud?.observeOnlinePlayers() ?: flowOf(emptyList()))
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                Log.w(TAG, "Cloud presence stream warning", firestoreError ?: error)
+                emit(emptyList())
+            }
+    }
 
-    private val remoteChatFlow = (cloudRepository?.observeChatMessages() ?: flowOf(emptyList()))
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            Log.w(TAG, "Cloud chat stream warning", firestoreError ?: error)
-            emit(emptyList())
-        }
+    private val remoteChatFlow = _cloudRepositoryFlow.flatMapLatest { cloud ->
+        (cloud?.observeChatMessages() ?: flowOf(emptyList()))
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                Log.w(TAG, "Cloud chat stream warning", firestoreError ?: error)
+                emit(emptyList())
+            }
+    }
 
-    private val remoteShowcaseFlow = (cloudRepository?.observeShowcaseBooks() ?: flowOf(emptyList()))
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            Log.w(TAG, "Cloud showcase stream warning", firestoreError ?: error)
-            emit(emptyList())
-        }
+    private val remoteShowcaseFlow = _cloudRepositoryFlow.flatMapLatest { cloud ->
+        (cloud?.observeShowcaseBooks() ?: flowOf(emptyList()))
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                Log.w(TAG, "Cloud showcase stream warning", firestoreError ?: error)
+                emit(emptyList())
+            }
+    }
 
-    private val remoteSocialEventsFlow = (cloudRepository?.observeSocialEvents() ?: flowOf(emptyList()))
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            Log.w(TAG, "Cloud social events stream warning", firestoreError ?: error)
-            emit(emptyList())
-        }
+    private val remoteSocialEventsFlow = _cloudRepositoryFlow.flatMapLatest { cloud ->
+        (cloud?.observeSocialEvents() ?: flowOf(emptyList()))
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                Log.w(TAG, "Cloud social events stream warning", firestoreError ?: error)
+                emit(emptyList())
+            }
+    }
 
     private val lanPlayersFlow = lanManager?.peerPresences ?: flowOf(emptyList())
     private val lanChatFlow = lanManager?.peerChatMessages ?: flowOf(emptyList())
@@ -968,8 +1029,10 @@ class GameViewModel(
         lanManager?.start()
         viewModelScope.launch {
             repository.ensureWorldSeeded()
-            repository.ensureStarterHomeSeeded(currentUserId)
-            repository.ensureSimRelationshipsSeeded(currentUserId)
+            if (!isCloudAccount) {
+                repository.ensureStarterHomeSeeded(currentUserId)
+                repository.ensureSimRelationshipsSeeded(currentUserId)
+            }
         }
         viewModelScope.launch {
             simRelationships.collect { dbNpcs ->
@@ -1088,9 +1151,9 @@ class GameViewModel(
                 }
             }
         }
-        cloudRepository?.let { cloud ->
-            viewModelScope.launch {
-                cloud.observeSavedCharacters()
+        viewModelScope.launch {
+            _cloudRepositoryFlow.flatMapLatest { cloud ->
+                (cloud?.observeSavedCharacters() ?: flowOf(emptyList()))
                     .catch { error ->
                         val firestoreError = generateSequence(error) { it.cause }
                             .filterIsInstance<FirebaseFirestoreException>()
@@ -1099,15 +1162,37 @@ class GameViewModel(
                         Log.w(TAG, "Cloud saved characters stream warning", firestoreError ?: error)
                         emit(emptyList())
                     }
-                    .collect { cloudChars ->
-                        for (ch in cloudChars) {
-                            repository.upsertSavedCharacterFromCloud(ch)
-                        }
-                    }
+            }.collect { cloudChars ->
+                for (ch in cloudChars) {
+                    repository.upsertSavedCharacterFromCloud(ch.copy(userId = currentUserId))
+                }
             }
         }
         observeInitialProfileLoad()
+        verifyAndHydrateCloudAccount(force = true)
         startWorldLoop()
+    }
+
+    fun onSessionActivated(newCloudRepository: CloudMultiplayerRepository?) {
+        isSigningOut = false
+        lanManager?.start()
+        val prevCloud = _cloudRepositoryFlow.value
+        if (prevCloud !== newCloudRepository) {
+            _cloudRepositoryFlow.value = newCloudRepository
+        }
+        val gate = _cloudGateState.value
+        val needsVerify = isCloudAccount && (
+            !cloudVerifiedWritable ||
+                gate !is CloudGateState.Verified ||
+                (prevCloud == null && newCloudRepository != null)
+            )
+        if (needsVerify) {
+            verifyAndHydrateCloudAccount(force = true)
+        }
+    }
+
+    fun retryCloudAccountLoad() {
+        verifyAndHydrateCloudAccount(force = true)
     }
 
     private fun observeInitialProfileLoad() {
@@ -1125,86 +1210,177 @@ class GameViewModel(
                         val seedWealth = defaultSpouseWealthFor(state.profile.spouseUid, state.profile.spouseName)
                         repository.updateProfileFields(currentUserId, mapOf("spouseMoney" to seedWealth))
                     }
-                    if (!cloudRestoreAttempted && cloudRepository != null && !isSigningOut) {
-                        cloudRestoreAttempted = true
-                        restoreAndSyncCloudBackupOnce(state.profile)
-                    }
                 }
             }
         }
     }
 
-    private fun restoreAndSyncCloudBackupOnce(localProfile: PlayerProfile) {
-        val cloud = cloudRepository ?: return
-        viewModelScope.launch {
+    private data class CloudHydrationSnapshot(
+        val profileRes: Result<com.example.data.remote.CloudUserProfileDoc?>,
+        val charsRes: Result<List<SavedCharacter>>,
+        val invRes: Result<List<InventoryItem>>,
+        val furnRes: Result<List<PlacedFurniture>>,
+        val wallsRes: Result<List<HomeWallSegment>>,
+        val msRes: Result<List<Manuscript>>
+    )
+
+    private fun verifyAndHydrateCloudAccount(force: Boolean = false) {
+        if (!force && cloudVerifyJob?.isActive == true) return
+        cloudVerifyJob?.cancel()
+        cloudVerifyJob = viewModelScope.launch {
+            if (!isCloudAccount) {
+                cloudVerifiedWritable = true
+                _cloudGateState.value = CloudGateState.Verified
+                return@launch
+            }
+            cloudVerifiedWritable = false
+            _cloudGateState.value = CloudGateState.Checking
             try {
-                // 1. Restore newer or richer cloud profile (money, reputation, readers, homeTier, appearance)
-                var restoredCount = 0
-                cloud.fetchUserProfile().getOrNull()?.let { cloudDoc ->
-                    val merged = repository.mergeProfileFromCloud(
-                        userId = currentUserId,
-                        cloudMoney = cloudDoc.money,
-                        cloudReputation = cloudDoc.reputation.toInt(),
-                        cloudReaders = cloudDoc.readers.toInt(),
-                        cloudHomeTier = cloudDoc.homeTier.toInt(),
-                        cloudSpouseName = cloudDoc.spouseName,
-                        cloudBackground = cloudDoc.background,
-                        cloudAppearanceJson = cloudDoc.appearanceJson,
-                        cloudUpdatedAtMs = cloudDoc.updatedAt?.toDate()?.time ?: 0L
-                    ).getOrDefault(false)
-                    if (merged) restoredCount++
-                }
-
-                // 2. Restore missing purchased inventory items (rings, deeds, businesses, gifts, etc.)
-                cloud.fetchInventoryItems().getOrNull()?.let { cloudInv ->
-                    for (item in cloudInv) {
-                        if (repository.mergeInventoryItemFromCloud(currentUserId, item).getOrDefault(false)) {
-                            restoredCount++
-                        }
+                val cloud = cloudRepository
+                val hasLocal = repository.hasLocalProfile(currentUserId)
+                if (cloud == null) {
+                    if (hasLocal) {
+                        _cloudGateState.value = CloudGateState.OfflineFallback(
+                            "Google oturumu geçici olarak doğrulanamadı; yerel kayıtların korunuyor."
+                        )
+                        showToast(
+                            "Google oturumu geçici olarak kapalı. Yerel kayıtların silinmeden devam ediliyor.",
+                            "#C99A4E"
+                        )
+                    } else {
+                        _cloudGateState.value = CloudGateState.BlockedError(
+                            message = "Google oturumu geçici olarak açılamadı. Mevcut hesabının üzerine boş profil oluşturulmaması için giriş bekletiliyor.",
+                            requiresGoogleSignIn = true
+                        )
                     }
+                    return@launch
                 }
 
-                // 3. Restore missing home furniture & walls
-                cloud.fetchHomeFurniture().getOrNull()?.let { cloudFurn ->
-                    restoredCount += repository.mergeHomeFurnitureFromCloud(currentUserId, cloudFurn).getOrDefault(0)
-                }
-                cloud.fetchHomeWalls().getOrNull()?.let { cloudWalls ->
-                    restoredCount += repository.mergeHomeWallsFromCloud(currentUserId, cloudWalls).getOrDefault(0)
+                val snapshot = coroutineScope {
+                    val p = async { cloud.fetchUserProfile() }
+                    val c = async { cloud.fetchSavedCharacters() }
+                    val i = async { cloud.fetchInventoryItems() }
+                    val f = async { cloud.fetchHomeFurniture() }
+                    val w = async { cloud.fetchHomeWalls() }
+                    val m = async { cloud.fetchManuscripts() }
+                    CloudHydrationSnapshot(
+                        profileRes = p.await(),
+                        charsRes = c.await(),
+                        invRes = i.await(),
+                        furnRes = f.await(),
+                        wallsRes = w.await(),
+                        msRes = m.await()
+                    )
                 }
 
-                // 4. Restore missing/newer manuscripts
-                cloud.fetchManuscripts().getOrNull()?.let { cloudMs ->
-                    for (ms in cloudMs) {
-                        if (repository.mergeManuscriptFromCloud(currentUserId, ms).getOrDefault(false)) {
-                            restoredCount++
-                        }
+                val firstFailure = listOf(
+                    snapshot.profileRes,
+                    snapshot.charsRes,
+                    snapshot.invRes,
+                    snapshot.furnRes,
+                    snapshot.wallsRes,
+                    snapshot.msRes
+                ).firstOrNull { it.isFailure }?.exceptionOrNull()
+
+                if (firstFailure != null) {
+                    val errText = firstFailure.localizedMessage ?: "Sunucu yanıt vermedi."
+                    Log.w(TAG, "Cloud verification fetch failed: $errText", firstFailure)
+                    if (hasLocal) {
+                        _cloudGateState.value = CloudGateState.OfflineFallback(
+                            "Bulut kayıtlarına geçici olarak ulaşılamadı ($errText). Mevcut yerel verilerin korunuyor."
+                        )
+                        showToast(
+                            "Bulut bağlantısı kurulamadı. Yerel verilerin korunuyor (üzerine yazma kapalı).",
+                            "#C99A4E"
+                        )
+                    } else {
+                        _cloudGateState.value = CloudGateState.BlockedError(
+                            message = "Firebase verileri yüklenemedi ($errText). Mevcut hesabının korunması için yeni profil oluşturulmadı.",
+                            requiresGoogleSignIn = false
+                        )
                     }
+                    return@launch
                 }
 
+                val restoreRes = repository.restoreFullAccountFromCloud(
+                    userId = currentUserId,
+                    cloudProfile = snapshot.profileRes.getOrNull(),
+                    cloudCharacters = snapshot.charsRes.getOrNull().orEmpty(),
+                    cloudInventory = snapshot.invRes.getOrNull().orEmpty(),
+                    cloudFurniture = snapshot.furnRes.getOrNull().orEmpty(),
+                    cloudWalls = snapshot.wallsRes.getOrNull().orEmpty(),
+                    cloudManuscripts = snapshot.msRes.getOrNull().orEmpty()
+                )
+                if (restoreRes.isFailure) {
+                    val err = restoreRes.exceptionOrNull()
+                    Log.e(TAG, "Local restore from cloud failed", err)
+                    _cloudGateState.value = CloudGateState.BlockedError(
+                        message = "Bulut verileri yerel kasaya aktarılırken hata oluştu: ${err?.localizedMessage ?: "bilinmeyen hata"}.",
+                        requiresGoogleSignIn = false
+                    )
+                    return@launch
+                }
+
+                val restoredCount = restoreRes.getOrDefault(0)
+                cloudVerifiedWritable = true
+                _cloudGateState.value = CloudGateState.Verified
                 if (restoredCount > 0) {
-                    showToast("Buluttan $restoredCount kayıt geri yüklendi! Eşyaların ve paran güvende.", "#2F6E7E")
+                    showToast("Google hesabından $restoredCount kayıt yüklendi! Verilerin güvende.", "#2F6E7E")
                 }
 
-                // 5. Immediately upload any local-only progress/purchases to Firestore
-                syncCloudEconomyNow(force = true, fallbackProfile = localProfile)
+                val localAfterRestore = repository.observeProfile(currentUserId).first()
+                if (localAfterRestore != null) {
+                    syncCloudEconomyNow(force = true, fallbackProfile = localAfterRestore)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "Cloud backup restore warning", e)
+                Log.w(TAG, "Cloud verification error", e)
+                cloudVerifiedWritable = false
+                if (repository.hasLocalProfile(currentUserId)) {
+                    _cloudGateState.value = CloudGateState.OfflineFallback(
+                        "Bulut doğrulaması başarısız (${e.localizedMessage ?: "hata"}). Yerel kayıtların korunuyor."
+                    )
+                } else {
+                    _cloudGateState.value = CloudGateState.BlockedError(
+                        message = "Hesap doğrulaması tamamlanamadı: ${e.localizedMessage ?: "Bağlantı hatası"}.",
+                        requiresGoogleSignIn = false
+                    )
+                }
             }
         }
     }
 
     fun syncCloudBackupNow() {
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (isCloudAccount && !cloudVerifiedWritable) {
+            showToast("Bulut verileri henüz doğrulanmadığı için eşitleme bekliyor.", "#C99A4E")
+            return
+        }
         viewModelScope.launch {
             syncCloudEconomyNow(force = true, fallbackProfile = profile)
         }
     }
 
+    private fun profileWithEmbeddedWorldMeta(profile: PlayerProfile): PlayerProfile {
+        val mergedJson = embedWorldMetaInAppearanceJson(
+            baseAppearanceJson = profile.appearanceJson,
+            meta = PresenceWorldMeta(
+                activeRegionId = currentActiveRegion().id,
+                homeRegionId = resolveHomeRegion(profile.homeRegionId).id,
+                homeTier = profile.homeTier,
+                homeFloorStyle = profile.homeFloorStyle,
+                homeWallStyle = profile.homeWallStyle,
+                furnitureSummary = summarizeHomeFurnitureForPresence(homeFurniture.value)
+            )
+        )
+        return profile.copy(appearanceJson = mergedJson)
+    }
+
     private suspend fun syncCloudEconomyNow(force: Boolean = false, fallbackProfile: PlayerProfile? = null) {
         val cloud = cloudRepository ?: return
         if (isSigningOut) return
+        if (isCloudAccount && !cloudVerifiedWritable) return
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: fallbackProfile ?: return
         val nowMs = System.currentTimeMillis()
         if (!force && nowMs - lastCloudEconomySyncMs < 25_000L) return
@@ -1222,22 +1398,42 @@ class GameViewModel(
 
         lastCloudEconomySyncMs = nowMs
         if (force) {
-            cloud.syncUserProfile(profile, _playerX.value, _playerZ.value, _playerFacing.value)
+            cloud.syncUserProfile(
+                profileWithEmbeddedWorldMeta(profile),
+                _playerX.value,
+                _playerZ.value,
+                _playerFacing.value
+            ).onFailure { err ->
+                Log.w(TAG, "Cloud profile sync warning: ${err.localizedMessage}")
+            }
         }
         if (force || invDigest != lastCloudInventoryDigest) {
-            inv.take(150).forEach { cloud.syncInventoryItem(it) }
-            lastCloudInventoryDigest = invDigest
+            var invOk = true
+            inv.take(150).forEach { item ->
+                cloud.syncInventoryItem(item).onFailure { invOk = false }
+            }
+            if (invOk) lastCloudInventoryDigest = invDigest
         }
         if (force || furnDigest != lastCloudFurnitureDigest) {
-            furn.take(150).forEach { cloud.syncHomeFurniture(it) }
-            lastCloudFurnitureDigest = furnDigest
+            var furnOk = true
+            furn.take(150).forEach { item ->
+                cloud.syncHomeFurniture(item).onFailure { furnOk = false }
+            }
+            if (furnOk) lastCloudFurnitureDigest = furnDigest
         }
         if (force || wallsDigest != lastCloudWallsDigest) {
-            walls.take(150).forEach { cloud.syncHomeWall(it) }
-            lastCloudWallsDigest = wallsDigest
+            var wallsOk = true
+            walls.take(150).forEach { wall ->
+                cloud.syncHomeWall(wall).onFailure { wallsOk = false }
+            }
+            if (wallsOk) lastCloudWallsDigest = wallsDigest
         }
         if (force) {
-            repository.getManuscriptsSnapshot(currentUserId).take(50).forEach { cloud.syncManuscript(it) }
+            repository.getManuscriptsSnapshot(currentUserId).take(50).forEach { ms ->
+                cloud.syncManuscript(ms).onFailure { err ->
+                    Log.w(TAG, "Cloud manuscript sync warning: ${err.localizedMessage}")
+                }
+            }
         }
     }
 
@@ -4554,21 +4750,68 @@ class GameViewModel(
 
     fun createProfile(profile: PlayerProfile) {
         viewModelScope.launch {
+            if (_isCreatingCharacter.value) return@launch
             _isCreatingCharacter.value = true
             _creatorError.value = null
-            val res = repository.createProfile(profile)
+
+            val cloud = cloudRepository
+            if (isCloudAccount && cloud == null) {
+                _isCreatingCharacter.value = false
+                _creatorError.value = "Google oturumu doğrulanmadan yeni karakter oluşturulamaz. Mevcut hesabın korunuyor."
+                return@launch
+            }
+
+            val profileWithUid = profile.copy(
+                id = currentUserId,
+                userId = currentUserId
+            )
+
+            if (isCloudAccount && cloud != null) {
+                val charsProbe = cloud.fetchSavedCharacters()
+                if (charsProbe.isFailure) {
+                    _isCreatingCharacter.value = false
+                    _creatorError.value = "Bulut hesabı doğrulanamadı (${charsProbe.exceptionOrNull()?.localizedMessage ?: "bağlantı hatası"}). Tekrar dene."
+                    return@launch
+                }
+                if (charsProbe.getOrNull().orEmpty().isNotEmpty()) {
+                    _isCreatingCharacter.value = false
+                    showToast("Bu Google hesabında zaten kayıtlı karakterin var! Eski hesabın yükleniyor...", "#2F6E7E")
+                    verifyAndHydrateCloudAccount(force = true)
+                    return@launch
+                }
+
+                val cloudCreateRes = cloud.createInitialUserProfileIfAbsent(
+                    profileWithEmbeddedWorldMeta(profileWithUid),
+                    _playerX.value,
+                    _playerZ.value,
+                    _playerFacing.value
+                )
+                if (cloudCreateRes.isFailure) {
+                    val err = cloudCreateRes.exceptionOrNull()
+                    _isCreatingCharacter.value = false
+                    if (err is ExistingCloudAccountException) {
+                        showToast("Bu Google hesabında zaten kayıtlı hesap bulundu! Eski verilerin yükleniyor...", "#2F6E7E")
+                        verifyAndHydrateCloudAccount(force = true)
+                    } else {
+                        _creatorError.value = "Bulut profili oluşturulamadı: ${err?.localizedMessage ?: "bağlantı hatası"}. Lütfen tekrar dene."
+                    }
+                    return@launch
+                }
+                cloudVerifiedWritable = true
+            }
+
+            val res = repository.createProfile(profileWithUid)
             _isCreatingCharacter.value = false
             res.onFailure {
                 _creatorError.value = it.localizedMessage ?: "Profil oluşturulamadı."
             }.onSuccess {
-                showToast("Yeni hayatına hoş geldin, ${profile.penName}!", "#4F6F61")
-                cloudRepository?.syncUserProfile(profile, _playerX.value, _playerZ.value, _playerFacing.value)
+                showToast("Yeni hayatına hoş geldin, ${profileWithUid.penName}!", "#4F6F61")
                 repository.observeSavedCharacters(currentUserId).first().forEach { ch ->
-                    cloudRepository?.syncSavedCharacter(ch)
+                    cloudRepository?.syncSavedCharacter(ch)?.onFailure { err ->
+                        Log.w(TAG, "Initial saved character cloud sync warning: ${err.localizedMessage}")
+                    }
                 }
-                syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
-                syncLanPresenceIfNeeded(System.currentTimeMillis(), force = true)
-                repository.createManuscript(
+                val msRes = repository.createManuscript(
                     Manuscript(
                         userId = currentUserId,
                         title = "Moda Günlükleri",
@@ -4578,10 +4821,17 @@ class GameViewModel(
                         wordCount = 13,
                         quality = 54,
                         stage = PublishingStage.DRAFT.name,
-                        authorName = profile.penName,
+                        authorName = profileWithUid.penName,
                         coverHex = "#A84A35"
                     )
                 )
+                msRes.onSuccess {
+                    repository.getManuscriptsSnapshot(currentUserId).forEach { ms ->
+                        cloudRepository?.syncManuscript(ms)
+                    }
+                }
+                syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+                syncLanPresenceIfNeeded(System.currentTimeMillis(), force = true)
             }
         }
     }
@@ -5175,6 +5425,8 @@ class GameViewModel(
         isSigningOut = true
         cloudSyncJob?.cancel()
         cloudSyncJob = null
+        cloudVerifyJob?.cancel()
+        cloudVerifyJob = null
         lanManager?.stop()
     }
 
@@ -5279,6 +5531,7 @@ class GameViewModel(
     private fun syncCloudPresenceIfNeeded(nowMs: Long, force: Boolean = false) {
         val cloud = cloudRepository ?: return
         if (isSigningOut) return
+        if (isCloudAccount && !cloudVerifiedWritable) return
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
         val px = _playerX.value
         val pz = _playerZ.value
@@ -5295,7 +5548,7 @@ class GameViewModel(
                 cloud.upsertPresence(payload)
                 if (force || nowMs - lastCloudProfileSyncMs >= 45_000L) {
                     lastCloudProfileSyncMs = nowMs
-                    cloud.syncUserProfile(profile, px, pz, facing)
+                    cloud.syncUserProfile(profileWithEmbeddedWorldMeta(profile), px, pz, facing)
                     syncCloudEconomyNow(force = force, fallbackProfile = profile)
                 }
             }

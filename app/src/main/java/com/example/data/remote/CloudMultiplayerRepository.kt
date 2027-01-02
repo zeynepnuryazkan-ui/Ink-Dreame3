@@ -43,6 +43,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
 
+class ExistingCloudAccountException(message: String) : IllegalStateException(message)
+
 @Keep
 @IgnoreExtraProperties
 data class CloudPresenceDoc(
@@ -535,6 +537,11 @@ class CloudMultiplayerRepository(
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
             val uid = requireUserId()
+            if (profile.userId.isNotBlank() && profile.userId != uid) {
+                return Result.failure(
+                    IllegalStateException("Profil UID uyuşmazlığı nedeniyle bulut yazımı engellendi.")
+                )
+            }
             val ref = db.collection("users").document(uid)
             docPath = ref.path
             val existingSnap = ref.get().await()
@@ -587,6 +594,93 @@ class CloudMultiplayerRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Atomically creates the initial cloud user document ONLY if no account exists yet for this UID.
+     * Fails with [ExistingCloudAccountException] if an existing profile document is already present.
+     */
+    suspend fun createInitialUserProfileIfAbsent(
+        profile: PlayerProfile,
+        posX: Float,
+        posZ: Float,
+        facing: Float
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            if (profile.userId.isNotBlank() && profile.userId != uid) {
+                return Result.failure(
+                    IllegalStateException("Profil UID uyuşmazlığı nedeniyle yeni hesap oluşturulamadı.")
+                )
+            }
+            val ref = db.collection("users").document(uid)
+            docPath = ref.path
+            val safeFullName = profile.fullName.trim().take(60).ifBlank { "Yazar" }
+            val safePenName = profile.penName.trim().take(60).ifBlank { "Yazar" }
+            val safePosX = posX.toDouble().coerceIn(-200.0, 200.0)
+            val safePosZ = posZ.toDouble().coerceIn(-200.0, 200.0)
+            val safeFacing = facing.toDouble().coerceIn(-200.0, 200.0)
+            val payload = mapOf<String, Any>(
+                "userId" to uid,
+                "fullName" to safeFullName,
+                "penName" to safePenName,
+                "money" to profile.money.coerceIn(0L, 100_000_000L),
+                "reputation" to profile.reputation.coerceIn(0, 1_000_000).toLong(),
+                "readers" to profile.readers.coerceIn(0, 100_000_000).toLong(),
+                "background" to profile.background.take(40),
+                "spouseName" to profile.spouseName.take(60),
+                "homeTier" to profile.homeTier.coerceIn(1, 5).toLong(),
+                "posX" to safePosX,
+                "posZ" to safePosZ,
+                "facing" to safeFacing,
+                "appearanceJson" to profile.appearanceJson.take(2500),
+                "platform" to PLATFORM_ANDROID,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.runTransaction { transaction ->
+                val snap = transaction.get(ref)
+                if (snap.exists()) {
+                    throw ExistingCloudAccountException(
+                        "Bu Google hesabı için zaten kayıtlı bir oyuncu profili mevcut."
+                    )
+                }
+                transaction.set(ref, payload)
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ExistingCloudAccountException) {
+            Result.failure(e)
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchSavedCharacters(): Result<List<SavedCharacter>> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/characters"
+        return try {
+            val uid = requireUserId()
+            path = "users/$uid/characters"
+            val snap = db.collection("users").document(uid).collection("characters").get().await()
+            val list = snap.toObjects(
+                CloudSavedCharacterDoc::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            )
+                .map { it.toModel() }
+                .sortedWith(
+                    compareByDescending<SavedCharacter> { it.isActive }
+                        .thenByDescending { it.updatedAtMs }
+                )
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
             Result.failure(e)
         }
     }

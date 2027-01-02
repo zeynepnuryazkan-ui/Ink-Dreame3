@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -17,6 +18,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -30,17 +32,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.credentials.CredentialManager
 import com.example.auth.AccountBackupDialog
 import com.example.auth.AuthScreen
 import com.example.auth.ManageRecoveryCodeDialog
+import com.example.auth.attemptAutoSignIn
+import com.example.auth.isExplicitSignOut
+import com.example.auth.onGoogleSignInClicked
+import com.example.auth.setExplicitSignOut
 import com.example.auth.signOutGoogleAndClearCredentials
 import com.example.data.local.LocalAccountEntity
 import com.example.data.local.LocalInkDreamsRepository
@@ -54,12 +61,19 @@ import com.example.ui.creator.CharacterCreatorScreen
 import com.example.ui.theme.InkAndDreamsTheme
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.InkNavy
+import com.example.ui.theme.MarmaraTeal
 import com.example.ui.theme.ParchmentLight
 import com.example.ui.theme.Terracotta
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -74,64 +88,171 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun observeFirebaseAuthUser(context: Context): Flow<FirebaseUser?> = callbackFlow {
+    val appCtx = context.applicationContext
+    if (FirebaseApp.getApps(appCtx).isEmpty()) {
+        runCatching { FirebaseApp.initializeApp(appCtx) }
+    }
+    if (FirebaseApp.getApps(appCtx).isEmpty()) {
+        trySend(null)
+        close()
+        return@callbackFlow
+    }
+    val auth = Firebase.auth
+    val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+        trySend(firebaseAuth.currentUser)
+    }
+    auth.addAuthStateListener(listener)
+    awaitClose { auth.removeAuthStateListener(listener) }
+}
+
 @Composable
 private fun InkDreamsAppRoot() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repository = remember(context) { LocalInkDreamsRepository(context.applicationContext) }
 
-    val activeUserId by repository.observeActiveUserId()
-        .collectAsStateWithLifecycle(initialValue = null)
+    val activeUserPair by remember(repository) {
+        repository.observeActiveUserId().map { true to it }
+    }.collectAsStateWithLifecycle(initialValue = false to null)
+    val dbSessionLoaded = activeUserPair.first
+    val activeUserId = activeUserPair.second
+
+    val fbUserPair by remember(context) {
+        observeFirebaseAuthUser(context).map { true to it }
+    }.collectAsStateWithLifecycle(initialValue = false to null)
+    val firebaseAuthLoaded = fbUserPair.first
+    val firebaseUser = fbUserPair.second
+
+    var startupCheckDone by remember { mutableStateOf(false) }
+
+    LaunchedEffect(dbSessionLoaded, firebaseAuthLoaded) {
+        if (!dbSessionLoaded || !firebaseAuthLoaded || startupCheckDone) return@LaunchedEffect
+        try {
+            val storedUid = repository.getActiveUserIdOnce()
+            val explicitSignedOut = isExplicitSignOut(context)
+            val currentFbUser = firebaseUser
+            if (storedUid == null) {
+                if (currentFbUser != null && !explicitSignedOut) {
+                    repository.activateCloudAccount(
+                        currentFbUser.uid,
+                        currentFbUser.displayName ?: "Bulut Yazarı"
+                    )
+                } else if (currentFbUser == null && !explicitSignedOut) {
+                    val autoUid = attemptAutoSignIn(context, CredentialManager.create(context))
+                    if (autoUid != null) {
+                        setExplicitSignOut(context, false)
+                        val name = runCatching { Firebase.auth.currentUser?.displayName }.getOrNull() ?: "Bulut Yazarı"
+                        repository.activateCloudAccount(autoUid, name)
+                    }
+                }
+            } else if (repository.isCloudAccountId(storedUid) && currentFbUser == null && !explicitSignedOut) {
+                val autoUid = attemptAutoSignIn(context, CredentialManager.create(context))
+                if (autoUid != null && autoUid != storedUid) {
+                    val name = runCatching { Firebase.auth.currentUser?.displayName }.getOrNull() ?: "Bulut Yazarı"
+                    repository.activateCloudAccount(autoUid, name)
+                }
+            }
+        } finally {
+            startupCheckDone = true
+        }
+    }
 
     val uid = activeUserId
     val dbId = stringResource(R.string.firestore_database_id)
-    val cloudRepository = remember(context, uid, dbId) {
+    val cloudRepository = remember(context, uid, firebaseUser?.uid, dbId) {
         runCatching {
             val appCtx = context.applicationContext
-            val fbUser = if (FirebaseApp.getApps(appCtx).isNotEmpty()) Firebase.auth.currentUser else null
-            if (uid != null && fbUser != null && fbUser.uid == uid) {
+            if (uid != null && firebaseUser != null && firebaseUser.uid == uid) {
+                if (FirebaseApp.getApps(appCtx).isEmpty()) {
+                    FirebaseApp.initializeApp(appCtx)
+                }
                 val db = FirebaseFirestore.getInstance(dbId)
                 CloudMultiplayerRepository(db, Firebase.auth)
             } else null
         }.getOrNull()
     }
 
+    if (!dbSessionLoaded || !firebaseAuthLoaded || !startupCheckDone) {
+        StartupLoadingScreen("Oturum ve hesap verileri kontrol ediliyor...")
+        return
+    }
+
     if (uid == null) {
         AuthScreen(
             repository = repository,
-            onAuthSuccess = { /* activeUserId StateFlow automatically triggers host below */ }
+            onAuthSuccess = { /* activeUserId StateFlow automatically transitions host */ }
         )
     } else {
         key(uid) {
-            val lanManager = remember(context, uid) {
-                LanMultiplayerManager(context.applicationContext, uid)
+            var isCloudAccount by remember(uid) { mutableStateOf<Boolean?>(null) }
+            LaunchedEffect(uid) {
+                isCloudAccount = repository.isCloudAccountId(uid)
             }
-            DisposableEffect(lanManager) {
-                onDispose { lanManager.stop() }
-            }
-            AuthenticatedGameHost(
-                repository = repository,
-                cloudRepository = cloudRepository,
-                lanManager = lanManager,
-                currentUserId = uid,
-                onSignOut = {
-                    val credentialManager = CredentialManager.create(context)
-                    signOutGoogleAndClearCredentials(
-                        credentialManager = credentialManager,
-                        scope = scope,
-                        beforeSignOut = {
-                            lanManager.stop()
-                            cloudRepository?.let { cloud ->
-                                runCatching { cloud.setOffline(uid) }
-                            }
-                        },
-                        onSignOutComplete = {
-                            scope.launch {
-                                repository.signOut()
-                            }
-                        }
-                    )
+            val resolvedIsCloud = isCloudAccount
+            if (resolvedIsCloud == null) {
+                StartupLoadingScreen("Hesap türü doğrulanıyor...")
+            } else {
+                val lanManager = remember(context, uid) {
+                    LanMultiplayerManager(context.applicationContext, uid)
                 }
+                DisposableEffect(lanManager) {
+                    onDispose { lanManager.stop() }
+                }
+                AuthenticatedGameHost(
+                    repository = repository,
+                    cloudRepository = cloudRepository,
+                    lanManager = lanManager,
+                    currentUserId = uid,
+                    isCloudAccount = resolvedIsCloud,
+                    onSignOut = {
+                        setExplicitSignOut(context, true)
+                        val credentialManager = CredentialManager.create(context)
+                        signOutGoogleAndClearCredentials(
+                            credentialManager = credentialManager,
+                            scope = scope,
+                            beforeSignOut = {
+                                lanManager.stop()
+                                cloudRepository?.let { cloud ->
+                                    runCatching { cloud.setOffline(uid) }
+                                }
+                            },
+                            onSignOutComplete = {
+                                scope.launch {
+                                    repository.signOut()
+                                }
+                            }
+                        )
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StartupLoadingScreen(message: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ParchmentLight),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 24.dp)
+        ) {
+            CircularProgressIndicator(
+                color = Terracotta,
+                modifier = Modifier.size(38.dp),
+                strokeWidth = 3.dp
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.titleMedium,
+                color = InkNavy,
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -143,8 +264,12 @@ private fun AuthenticatedGameHost(
     cloudRepository: CloudMultiplayerRepository?,
     lanManager: LanMultiplayerManager,
     currentUserId: String,
+    isCloudAccount: Boolean,
     onSignOut: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     val gameViewModel: GameViewModel = viewModel(
         key = currentUserId,
         factory = viewModelFactory {
@@ -152,39 +277,27 @@ private fun AuthenticatedGameHost(
                 GameViewModel(
                     repository = repository,
                     currentUserId = currentUserId,
-                    cloudRepository = cloudRepository,
-                    lanManager = lanManager
+                    initialCloudRepository = cloudRepository,
+                    lanManager = lanManager,
+                    isCloudAccount = isCloudAccount
                 )
             }
         }
     )
 
+    LaunchedEffect(currentUserId, cloudRepository) {
+        gameViewModel.onSessionActivated(cloudRepository)
+    }
+
     val profileState by gameViewModel.profileState.collectAsStateWithLifecycle()
     val isCreating by gameViewModel.isCreatingCharacter.collectAsStateWithLifecycle()
     val creatorError by gameViewModel.creatorError.collectAsStateWithLifecycle()
+    var reconnectingGoogle by remember { mutableStateOf(false) }
+    var reconnectMessage by remember { mutableStateOf<String?>(null) }
 
     when (val state = profileState) {
         is ProfileUiState.Loading -> {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(ParchmentLight),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(
-                        color = Terracotta,
-                        modifier = Modifier.size(38.dp),
-                        strokeWidth = 3.dp
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = "İstanbul ortak dünyası yükleniyor...",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = InkNavy
-                    )
-                }
-            }
+            StartupLoadingScreen("İstanbul ortak dünyası ve kayıtların yükleniyor...")
         }
 
         is ProfileUiState.NeedsCharacterCreation -> {
@@ -195,14 +308,7 @@ private fun AuthenticatedGameHost(
                 accountLoaded = true
             }
             if (!accountLoaded) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(ParchmentLight),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = Terracotta)
-                }
+                StartupLoadingScreen("Yazar profili hazırlanıyor...")
             } else {
                 val initialGender = GenderIdentity.entries.firstOrNull {
                     it.name == account?.preferredGender
@@ -281,21 +387,71 @@ private fun AuthenticatedGameHost(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Kayıt Sorunu",
+                        text = "Hesap ve Veri Koruma",
                         style = MaterialTheme.typography.headlineSmall,
                         color = InkNavy
                     )
                     Text(
-                        text = state.message,
+                        text = reconnectMessage ?: state.message,
                         style = MaterialTheme.typography.bodyMedium,
                         color = InkMuted,
                         textAlign = TextAlign.Center
                     )
-                    Button(
+                    if (state.requiresGoogleSignIn) {
+                        Button(
+                            onClick = {
+                                reconnectingGoogle = true
+                                reconnectMessage = null
+                                onGoogleSignInClicked(
+                                    context = context,
+                                    credentialManager = CredentialManager.create(context),
+                                    onAuthSuccess = { signedUid ->
+                                        scope.launch {
+                                            setExplicitSignOut(context, false)
+                                            val displayName = runCatching { Firebase.auth.currentUser?.displayName }.getOrNull()
+                                                ?: "Bulut Yazarı"
+                                            repository.activateCloudAccount(signedUid, displayName)
+                                            reconnectingGoogle = false
+                                            if (signedUid == currentUserId) {
+                                                gameViewModel.retryCloudAccountLoad()
+                                            }
+                                        }
+                                    },
+                                    onAuthError = { err ->
+                                        reconnectingGoogle = false
+                                        reconnectMessage = err
+                                    },
+                                    scope = scope,
+                                    onAuthCancelled = {
+                                        reconnectingGoogle = false
+                                    }
+                                )
+                            },
+                            enabled = !reconnectingGoogle,
+                            colors = ButtonDefaults.buttonColors(containerColor = MarmaraTeal),
+                            modifier = Modifier.testTag("error_google_reconnect_button")
+                        ) {
+                            Text(if (reconnectingGoogle) "Google Bağlanıyor..." else "Google ile Bağlan")
+                        }
+                    }
+                    if (state.canRetry && !state.requiresGoogleSignIn) {
+                        Button(
+                            onClick = {
+                                reconnectMessage = null
+                                gameViewModel.retryCloudAccountLoad()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = MarmaraTeal),
+                            modifier = Modifier.testTag("error_retry_cloud_button")
+                        ) {
+                            Text("Tekrar Dene")
+                        }
+                    }
+                    OutlinedButton(
                         onClick = onSignOut,
-                        colors = ButtonDefaults.buttonColors(containerColor = Terracotta)
+                        enabled = !reconnectingGoogle,
+                        modifier = Modifier.testTag("error_return_auth_button")
                     ) {
-                        Text("Giriş Ekranına Dön")
+                        Text("Giriş Ekranına Dön", color = Terracotta)
                     }
                 }
             }
