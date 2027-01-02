@@ -156,6 +156,7 @@ import com.example.ui.panels.ShowcaseSheet
 import com.example.ui.panels.SimsPieActionCard
 import com.example.ui.panels.SocialSheet
 import com.example.ui.hud.ActiveVehicleHudHost
+import com.example.ui.panels.HomeWorkHubHost
 import com.example.ui.panels.TrainTicketSheet
 import com.example.ui.panels.VehicleHubHost
 import com.example.ui.panels.VisualNovelSheet
@@ -751,6 +752,25 @@ fun GameWorldScreen(
                                 Text("Ulaşım & Garaj", style = MaterialTheme.typography.labelSmall, color = ParchmentLight)
                             }
                         }
+
+                        Surface(
+                            onClick = { viewModel.openHomeWorkHub(0) },
+                            shape = RoundedCornerShape(50),
+                            color = InkNavyDeep.copy(alpha = 0.88f),
+                            border = BorderStroke(1.dp, Color(0xFF4F6F61)),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("open_home_work_hub_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Home, contentDescription = "Ev ve İş Yaşam Merkezi", tint = BrassGold, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Ev & İş", style = MaterialTheme.typography.labelSmall, color = ParchmentLight)
+                            }
+                        }
                     }
 
                     Surface(
@@ -1093,6 +1113,13 @@ fun GameWorldScreen(
                 playerX = playerX,
                 playerZ = playerZ,
                 timeMood = timeMood
+            )
+
+            HomeWorkHubHost(
+                viewModel = viewModel,
+                profile = profile,
+                simDay = simDay,
+                simMinuteOfDay = simMinuteOfDay
             )
 
             activeFerryVenueSpot?.let { venueSpot ->

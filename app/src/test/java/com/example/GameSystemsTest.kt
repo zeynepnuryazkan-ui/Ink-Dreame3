@@ -1757,5 +1757,102 @@ class GameSystemsTest {
             db.close()
         }
     }
-}
 
+    @Test
+    fun `home and work life calculator handles chores, recipes, commute, raises, payday, and persistence`() = runBlocking {
+        val calc = com.example.data.model.HomeWorkLifeCalculator
+        val baseHome = com.example.data.model.HomeLifeState(
+            cleanliness = 50,
+            dishesClean = 40,
+            laundryClean = 45,
+            stress = 50,
+            activeBreakdown = com.example.data.model.HomeBreakdownKind.FAUCET_LEAK
+        )
+        val brokenComfort = calc.comfortScore(baseHome)
+        val cleaned = calc.applyChore(baseHome.copy(activeBreakdown = com.example.data.model.HomeBreakdownKind.NONE), com.example.data.model.HouseholdChore.SWEEP_FLOORS)
+        assertTrue(calc.comfortScore(cleaned) > brokenComfort)
+        assertTrue(cleaned.stress < baseHome.stress)
+
+        // Recipe ingredient consumption
+        val menemen = com.example.data.model.KITCHEN_COOK_RECIPES.first()
+        assertTrue(calc.canCook(baseHome.pantry, menemen))
+        val afterCook = calc.consumeIngredients(baseHome.pantry, menemen)
+        assertEquals(1, afterCook[com.example.data.model.PantryIngredient.EGGS])
+
+        // Commute checks: on-time, late, and empty tank block
+        val onTime = calc.computeCommuteOutcome(
+            method = com.example.data.model.CommuteMethod.TAXI,
+            minuteOfDay = 8 * 60 + 50,
+            shiftStartHour = 9,
+            hasOwnCar = false,
+            carFuelPercent = 0
+        )
+        assertTrue(onTime.allowed)
+        assertTrue(onTime.onTime)
+        val late = calc.computeCommuteOutcome(
+            method = com.example.data.model.CommuteMethod.WALK,
+            minuteOfDay = 9 * 60 + 15,
+            shiftStartHour = 9,
+            hasOwnCar = false,
+            carFuelPercent = 0
+        )
+        assertTrue(late.allowed)
+        assertFalse(late.onTime)
+        assertTrue(late.arrivedMinutesAfterStart > 0)
+        val noFuel = calc.computeCommuteOutcome(
+            method = com.example.data.model.CommuteMethod.OWN_CAR,
+            minuteOfDay = 8 * 60 + 40,
+            shiftStartHour = 9,
+            hasOwnCar = true,
+            carFuelPercent = 2
+        )
+        assertFalse(noFuel.allowed)
+
+        // Career tasks and rank progression across all careers
+        for (career in com.example.data.model.SimCareer.entries) {
+            val task = calc.dailyTaskForCareer(career, simDay = 3)
+            assertTrue(task.title.isNotBlank())
+            assertTrue(calc.careerRankTitle(career, 5).isNotBlank())
+        }
+        assertTrue(calc.evaluateRaiseChance(performanceScore = 80, coworkerBond = 20))
+        assertFalse(calc.evaluateRaiseChance(performanceScore = 50, coworkerBond = 20))
+        assertTrue(
+            calc.computePaydayPayout(
+                career = com.example.data.model.SimCareer.WRITER,
+                careerLevel = 3,
+                salaryBonusPct = 16,
+                performanceScore = 85,
+                pendingPaycheck = 400L
+            ) > 1000L
+        )
+
+        // Persistence round-trip via inventory_items
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, InkDreamsDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = LocalInkDreamsRepository(db.dao())
+            val uid = repo.quickStartGuest().getOrThrow()
+            repo.setInventoryStateValue(
+                userId = uid,
+                category = com.example.data.model.InventoryCategory.FURNITURE,
+                refKey = "hw_stress",
+                title = "Stres Seviyesi",
+                value = 0L
+            ).getOrThrow()
+            repo.setInventoryStateValue(
+                userId = uid,
+                category = com.example.data.model.InventoryCategory.MEAL,
+                refKey = com.example.data.model.PantryIngredient.EGGS.refKey,
+                title = com.example.data.model.PantryIngredient.EGGS.title,
+                value = 4L
+            ).getOrThrow()
+            val inv = repo.getInventorySnapshot(uid)
+            assertEquals(0L, inv.first { it.refKey == "hw_stress" }.value)
+            assertEquals(4L, inv.first { it.refKey == "hw_pantry_eggs" }.value)
+        } finally {
+            db.close()
+        }
+    }
+}

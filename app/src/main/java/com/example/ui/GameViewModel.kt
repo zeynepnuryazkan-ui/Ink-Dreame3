@@ -105,6 +105,14 @@ import com.example.data.model.furnitureFrontSpot
 import com.example.data.model.homeGridToWorld
 import com.example.data.model.homeTierSpecFor
 import com.example.data.model.HomeRecipe
+import com.example.data.model.CommuteMethod
+import com.example.data.model.HomeBreakdownKind
+import com.example.data.model.HomeLifeState
+import com.example.data.model.HomeWorkLifeCalculator
+import com.example.data.model.HouseholdChore
+import com.example.data.model.KitchenCookRecipe
+import com.example.data.model.PantryIngredient
+import com.example.data.model.WorkLifeState
 import com.example.data.model.isInsideHouse
 import com.example.data.model.ActiveBakkalShop
 import com.example.data.model.FerryDistrictSpot
@@ -721,6 +729,21 @@ class GameViewModel(
     private var rideStartX = 0f
     private var rideStartZ = 0f
     private var rideTotalDist = 1f
+
+    // Realistic Home Life & Work Life Simulation
+    private val _homeLifeState = MutableStateFlow(HomeLifeState())
+    val homeLifeState = _homeLifeState.asStateFlow()
+
+    private val _workLifeState = MutableStateFlow(WorkLifeState())
+    val workLifeState = _workLifeState.asStateFlow()
+
+    private val _showHomeWorkHub = MutableStateFlow(false)
+    val showHomeWorkHub = _showHomeWorkHub.asStateFlow()
+
+    private val _homeWorkHubInitialTab = MutableStateFlow(0)
+    val homeWorkHubInitialTab = _homeWorkHubInitialTab.asStateFlow()
+
+    private var homeWorkLifeHydrated = false
 
     // Courthouse Judge Trials & Branching Visual Novel Engine
     private val _courthouseSession = MutableStateFlow<CourthouseSessionState?>(null)
@@ -1354,6 +1377,13 @@ class GameViewModel(
                     if (inv.isNotEmpty()) {
                         hydrateVehicleStateFromInventory(inv)
                         transitStateHydrated = true
+                    }
+                }
+                if (!homeWorkLifeHydrated) {
+                    val inv = inventoryItems.value
+                    if (inv.isNotEmpty()) {
+                        hydrateHomeWorkLifeFromInventory(inv)
+                        homeWorkLifeHydrated = true
                     }
                 }
 
@@ -2000,6 +2030,7 @@ class GameViewModel(
                 )
             }
         }
+        advanceHomeWorkLifeForNewDay(dayNumber)
     }
 
     private fun tickCareerShift(profile: PlayerProfile) {
@@ -2017,11 +2048,28 @@ class GameViewModel(
                 val newStreak = _workStreak.value + 1
                 _workStreak.value = newStreak
                 val streakMult = 1.0f + (workStreakBonusPct(newStreak) / 100f)
-                val pay = ((career.baseSalary + (profile.careerLevel - 1) * 260L) * ambitiousBonus * streakMult).toLong()
+                val hwWork = _workLifeState.value
+                val hwHome = _homeLifeState.value
+                val perfMod = HomeWorkLifeCalculator.computeWorkPerformanceModifier(
+                    home = hwHome,
+                    work = hwWork,
+                    energy = profile.energy,
+                    hunger = profile.hunger
+                )
+                val nextPerf = (hwWork.performanceScore + (perfMod / 3).coerceIn(-6, 8)).coerceIn(20, 100)
+                val raiseMult = 1.0f + (hwWork.salaryBonusPct / 100f)
+                val perfMult = (0.85f + (nextPerf / 320f)).coerceIn(0.85f, 1.18f)
+                val pay = ((career.baseSalary + (profile.careerLevel - 1) * 260L) * ambitiousBonus * streakMult * raiseMult * perfMult).toLong()
                 val nextLevel = (profile.careerLevel + 1).coerceAtMost(5)
                 val promoted = nextLevel > profile.careerLevel
                 shiftEventShownThisShift = false
                 val shiftEnergyCost = if (traits.contains(SimTrait.ACTIVE)) 5 else 7
+                _workLifeState.value = hwWork.copy(
+                    performanceScore = nextPerf,
+                    pendingPaycheck = hwWork.pendingPaycheck + (pay / 3L).coerceAtLeast(150L)
+                )
+                _homeLifeState.value = hwHome.copy(stress = (hwHome.stress + 6).coerceIn(0, 100))
+                persistHomeWorkLifeState()
                 repository.updateProfileFields(
                     currentUserId,
                     mapOf(
@@ -10172,6 +10220,654 @@ class GameViewModel(
             )
         }
         showToast("Barista Can: “Günün tavsiyesi: Etiyopya %100 Arabica çekirdeği zihni açar, romanda harika bölümler yazdırırsın!” (+15 İlham)", "#C99A4E")
+    }
+
+    // --- Realistic Home Life & Work Life Simulation ---
+
+    fun openHomeWorkHub(initialTab: Int = 0) {
+        _homeWorkHubInitialTab.value = initialTab.coerceIn(0, 2)
+        _showHomeWorkHub.value = true
+    }
+
+    fun closeHomeWorkHub() {
+        _showHomeWorkHub.value = false
+    }
+
+    private fun hydrateHomeWorkLifeFromInventory(items: List<InventoryItem>) {
+        var home = _homeLifeState.value
+        var work = _workLifeState.value
+        val pantry = home.pantry.toMutableMap()
+        for (item in items) {
+            val v = item.value.toInt()
+            when {
+                item.refKey == "hw_cleanliness" -> home = home.copy(cleanliness = v.coerceIn(0, 100))
+                item.refKey == "hw_dishes" -> home = home.copy(dishesClean = v.coerceIn(0, 100))
+                item.refKey == "hw_laundry" -> home = home.copy(laundryClean = v.coerceIn(0, 100))
+                item.refKey == "hw_stress" -> home = home.copy(stress = v.coerceIn(0, 100))
+                item.refKey == "hw_breakdown" -> {
+                    val bd = HomeBreakdownKind.entries.getOrNull(v) ?: HomeBreakdownKind.NONE
+                    home = home.copy(activeBreakdown = bd)
+                }
+                item.refKey == "hw_alarm_hour" -> home = home.copy(alarmHour = v.coerceIn(6, 11))
+                item.refKey == "hw_alarm_on" -> home = home.copy(alarmEnabled = v == 1)
+                item.refKey == "hw_autopay" -> home = home.copy(autoPayBills = v == 1)
+                item.refKey == "hw_perf" -> work = work.copy(performanceScore = v.coerceIn(0, 100))
+                item.refKey == "hw_leave_days" -> work = work.copy(paidLeaveDaysLeft = v.coerceIn(0, 10))
+                item.refKey == "hw_payday_days" -> work = work.copy(daysUntilPayday = v.coerceIn(1, HomeWorkLifeCalculator.PAYDAY_CYCLE_DAYS))
+                item.refKey == "hw_pending_pay" -> work = work.copy(pendingPaycheck = item.value.coerceAtLeast(0L))
+                item.refKey == "hw_salary_bonus" -> work = work.copy(salaryBonusPct = v.coerceIn(0, 40))
+                item.refKey == "hw_coworker_bond" -> work = work.copy(coworkerBond = v.coerceIn(0, 100))
+                item.refKey.startsWith("hw_pantry_") -> {
+                    PantryIngredient.entries.firstOrNull { it.refKey == item.refKey }?.let { ing ->
+                        pantry[ing] = v.coerceIn(0, HomeWorkLifeCalculator.MAX_INGREDIENT_STOCK)
+                    }
+                }
+            }
+        }
+        _homeLifeState.value = home.copy(pantry = pantry)
+        _workLifeState.value = work
+    }
+
+    private fun persistHomeWorkLifeState() {
+        val home = _homeLifeState.value
+        val work = _workLifeState.value
+        viewModelScope.launch {
+            val entries = listOf(
+                Triple("hw_cleanliness", "Ev Temizliği", home.cleanliness.toLong()),
+                Triple("hw_dishes", "Bulaşık Düzeni", home.dishesClean.toLong()),
+                Triple("hw_laundry", "Çamaşır Düzeni", home.laundryClean.toLong()),
+                Triple("hw_stress", "Stres Seviyesi", home.stress.toLong()),
+                Triple("hw_breakdown", "Ev Arıza Durumu", home.activeBreakdown.ordinal.toLong()),
+                Triple("hw_alarm_hour", "Sabah Alarm Saati", home.alarmHour.toLong()),
+                Triple("hw_alarm_on", "Sabah Alarmı", if (home.alarmEnabled) 1L else 0L),
+                Triple("hw_autopay", "Otomatik Fatura", if (home.autoPayBills) 1L else 0L),
+                Triple("hw_perf", "İş Performansı", work.performanceScore.toLong()),
+                Triple("hw_leave_days", "Yıllık İzin Hakkı", work.paidLeaveDaysLeft.toLong()),
+                Triple("hw_payday_days", "Maaş Günü Sayacı", work.daysUntilPayday.toLong()),
+                Triple("hw_pending_pay", "Biriken Maaş Bordrosu", work.pendingPaycheck.coerceIn(0L, 100_000_000L)),
+                Triple("hw_salary_bonus", "Zam Oranı", work.salaryBonusPct.toLong()),
+                Triple("hw_coworker_bond", "İş Arkadaşı Bağı", work.coworkerBond.toLong())
+            )
+            for ((key, title, value) in entries) {
+                repository.setInventoryStateValue(
+                    userId = currentUserId,
+                    category = InventoryCategory.FURNITURE,
+                    refKey = key,
+                    title = title,
+                    value = value
+                )
+            }
+            for (ing in PantryIngredient.entries) {
+                repository.setInventoryStateValue(
+                    userId = currentUserId,
+                    category = InventoryCategory.MEAL,
+                    refKey = ing.refKey,
+                    title = ing.title,
+                    value = (home.pantry[ing] ?: 0).toLong()
+                )
+            }
+        }
+    }
+
+    private fun advanceHomeWorkLifeForNewDay(dayNumber: Int) {
+        val nextHome = HomeWorkLifeCalculator.advanceHomeForNewDay(_homeLifeState.value, dayNumber)
+        _homeLifeState.value = nextHome
+
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+        var nextWork = _workLifeState.value.copy(
+            commuteStatus = "Yeni gün · Henüz yola çıkılmadı",
+            commutedOnTime = false,
+            arrivedLateMinutes = 0,
+            dailyTaskCompleted = false,
+            overtimeDoneToday = false,
+            remoteWorkToday = false,
+            onLeaveToday = false
+        )
+
+        var paidOutPayday = 0L
+        if (nextWork.daysUntilPayday <= 1) {
+            if (profile != null) {
+                paidOutPayday = HomeWorkLifeCalculator.computePaydayPayout(
+                    career = profile.careerEnum(),
+                    careerLevel = profile.careerLevel,
+                    salaryBonusPct = nextWork.salaryBonusPct,
+                    performanceScore = nextWork.performanceScore,
+                    pendingPaycheck = nextWork.pendingPaycheck
+                )
+                viewModelScope.launch {
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf("money" to (profile.money + paidOutPayday))
+                    )
+                }
+            }
+            nextWork = nextWork.copy(
+                daysUntilPayday = HomeWorkLifeCalculator.PAYDAY_CYCLE_DAYS,
+                pendingPaycheck = 0L
+            )
+        } else {
+            nextWork = nextWork.copy(daysUntilPayday = nextWork.daysUntilPayday - 1)
+        }
+        _workLifeState.value = nextWork
+
+        // Auto-pay unpaid home bills when enabled
+        if (nextHome.autoPayBills && profile != null) {
+            val unpaid = _homeBills.value.filter { !it.isPaid }
+            var remainingMoney = profile.money + paidOutPayday
+            var paidCount = 0
+            val updatedBills = _homeBills.value.map { bill ->
+                if (!bill.isPaid && remainingMoney >= bill.amount) {
+                    remainingMoney -= bill.amount
+                    paidCount++
+                    bill.copy(isPaid = true)
+                } else bill
+            }
+            if (paidCount > 0) {
+                val spent = (profile.money + paidOutPayday) - remainingMoney
+                _homeBills.value = updatedBills
+                viewModelScope.launch {
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf("money" to (profile.money + paidOutPayday - spent).coerceAtLeast(0L))
+                    )
+                }
+                showToast("Otomatik ödeme: $paidCount fatura ödendi (-$spent ₺)", "#2E8B57")
+            }
+        }
+
+        persistHomeWorkLifeState()
+
+        if (paidOutPayday > 0L) {
+            showToast("Maaş günü! Hesabına +$paidOutPayday ₺ yattı.", "#2E8B57")
+        } else if (nextHome.activeBreakdown != HomeBreakdownKind.NONE) {
+            showToast("Ev uyarısı: ${nextHome.activeBreakdown.title}!", "#A84A35")
+        } else if (nextHome.alarmEnabled) {
+            showToast("Günaydın! Alarm ${nextHome.alarmHour}:00 · Ev & İş paneli hazır.", "#C99A4E")
+        }
+    }
+
+    fun buyPantryIngredient(ingredient: PantryIngredient) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.money < ingredient.price) {
+            showToast("${ingredient.title} almak için ${ingredient.price} ₺ gerekli.", "#A84A35")
+            return
+        }
+        val home = _homeLifeState.value
+        val currentCount = home.pantry[ingredient] ?: 0
+        if (currentCount >= HomeWorkLifeCalculator.MAX_INGREDIENT_STOCK) {
+            showToast("Dolapta ${ingredient.title} stoğu zaten dolu.", "#4F6F61")
+            return
+        }
+        _homeLifeState.value = home.copy(
+            pantry = HomeWorkLifeCalculator.addIngredientStock(home.pantry, ingredient, ingredient.packSize)
+        )
+        persistHomeWorkLifeState()
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf("money" to (profile.money - ingredient.price).coerceAtLeast(0L))
+            )
+        }
+        showToast("${ingredient.emoji} ${ingredient.title} (+${ingredient.packSize}) dolaba eklendi!", "#2E8B57")
+    }
+
+    fun buyFullPantryBundle() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val cost = HomeWorkLifeCalculator.FULL_PANTRY_BUNDLE_COST
+        if (profile.money < cost) {
+            showToast("Haftalık mutfak paketi için $cost ₺ gerekli.", "#A84A35")
+            return
+        }
+        val home = _homeLifeState.value
+        var nextPantry = home.pantry
+        for (ing in PantryIngredient.entries) {
+            nextPantry = HomeWorkLifeCalculator.addIngredientStock(nextPantry, ing, 2)
+        }
+        _homeLifeState.value = home.copy(pantry = nextPantry)
+        persistHomeWorkLifeState()
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf("money" to (profile.money - cost).coerceAtLeast(0L))
+            )
+        }
+        showToast("Haftalık mutfak alışverişi dolaba yerleştirildi! (-$cost ₺)", "#2E8B57")
+    }
+
+    fun cookHomeKitchenRecipe(recipe: KitchenCookRecipe) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val home = _homeLifeState.value
+        if (!HomeWorkLifeCalculator.canCook(home.pantry, recipe)) {
+            showToast("Eksik malzeme var! Önce dolabı doldur.", "#A84A35")
+            return
+        }
+        val nextPantry = HomeWorkLifeCalculator.consumeIngredients(home.pantry, recipe)
+        _homeLifeState.value = home.copy(
+            pantry = nextPantry,
+            dishesClean = (home.dishesClean - recipe.dishDirtyCost).coerceIn(0, 100),
+            stress = (home.stress + recipe.stressDelta).coerceIn(0, 100)
+        )
+        persistHomeWorkLifeState()
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "hunger" to (profile.hunger + recipe.hungerGain).coerceIn(0, 100),
+                    "energy" to (profile.energy + recipe.energyGain).coerceIn(0, 100),
+                    "funNeed" to (profile.funNeed + recipe.funGain).coerceIn(0, 100)
+                )
+            )
+        }
+        showToast("${recipe.emoji} ${recipe.title} hazır! Afiyet olsun.", "#4F6F61")
+    }
+
+    fun performHomeChore(chore: HouseholdChore) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.energy < chore.energyCost) {
+            showToast("Bu iş için en az ${chore.energyCost} enerji gerekiyor.", "#A84A35")
+            return
+        }
+        _homeLifeState.value = HomeWorkLifeCalculator.applyChore(_homeLifeState.value, chore)
+        persistHomeWorkLifeState()
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "energy" to (profile.energy - chore.energyCost).coerceAtLeast(5),
+                    "hygiene" to (profile.hygiene - 2).coerceAtLeast(10),
+                    "inspiration" to (profile.inspiration + 4).coerceAtMost(100)
+                )
+            )
+        }
+        showToast("${chore.title} tamamlandı! Ev çok daha ferah.", "#4F6F61")
+    }
+
+    fun fixHomeBreakdownSelf() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val home = _homeLifeState.value
+        val bd = home.activeBreakdown
+        if (bd == HomeBreakdownKind.NONE) return
+        if (profile.energy < bd.selfFixEnergyCost) {
+            showToast("Tamir için ${bd.selfFixEnergyCost} enerji gerekli veya usta çağırabilirsin.", "#A84A35")
+            return
+        }
+        _homeLifeState.value = home.copy(
+            activeBreakdown = HomeBreakdownKind.NONE,
+            stress = (home.stress - 12).coerceIn(0, 100)
+        )
+        persistHomeWorkLifeState()
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "energy" to (profile.energy - bd.selfFixEnergyCost).coerceAtLeast(5),
+                    "reputation" to (profile.reputation + 4)
+                )
+            )
+        }
+        showToast("${bd.title} sorununu kendin çözdün! (+4 İtibar)", "#2E8B57")
+    }
+
+    fun hirePlumberForBreakdown() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val home = _homeLifeState.value
+        val bd = home.activeBreakdown
+        if (bd == HomeBreakdownKind.NONE) return
+        if (profile.money < bd.plumberCost) {
+            showToast("Usta ücreti için ${bd.plumberCost} ₺ gerekli.", "#A84A35")
+            return
+        }
+        _homeLifeState.value = home.copy(
+            activeBreakdown = HomeBreakdownKind.NONE,
+            stress = (home.stress - 16).coerceIn(0, 100)
+        )
+        persistHomeWorkLifeState()
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf("money" to (profile.money - bd.plumberCost).coerceAtLeast(0L))
+            )
+        }
+        showToast("Usta geldi ve ${bd.title} sorununu çözdü! (-${bd.plumberCost} ₺)", "#2E8B57")
+    }
+
+    fun toggleMorningAlarm() {
+        val home = _homeLifeState.value
+        _homeLifeState.value = home.copy(alarmEnabled = !home.alarmEnabled)
+        persistHomeWorkLifeState()
+        val msg = if (!home.alarmEnabled) "Sabah alarmı ${home.alarmHour}:00 olarak açıldı." else "Sabah alarmı kapatıldı."
+        showToast(msg, "#C99A4E")
+    }
+
+    fun cycleAlarmHour() {
+        val home = _homeLifeState.value
+        val nextHour = if (home.alarmHour >= 11) 6 else home.alarmHour + 1
+        _homeLifeState.value = home.copy(alarmHour = nextHour)
+        persistHomeWorkLifeState()
+        showToast("Sabah alarmı $nextHour:00 olarak ayarlandı.", "#C99A4E")
+    }
+
+    fun completeMorningPrep() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val home = _homeLifeState.value
+        if (home.morningPrepDone) {
+            showToast("Bugünkü sabah hazırlığını zaten tamamladın.", "#4F6F61")
+            return
+        }
+        _homeLifeState.value = home.copy(
+            morningPrepDone = true,
+            stress = (home.stress - 8).coerceIn(0, 100),
+            cleanliness = (home.cleanliness + 4).coerceAtMost(100)
+        )
+        persistHomeWorkLifeState()
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "hygiene" to (profile.hygiene + 22).coerceAtMost(100),
+                    "energy" to (profile.energy + 12).coerceAtMost(100)
+                )
+            )
+        }
+        showToast("Sabah hazırlığı tamam! Güne hazır ve dinç başladın.", "#2E8B57")
+    }
+
+    fun inviteGuestForDinner() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val home = _homeLifeState.value
+        if (home.guestInvitedToday) {
+            showToast("Bugün zaten misafir ağırladın.", "#C99A4E")
+            return
+        }
+        val cost = HomeWorkLifeCalculator.GUEST_DINNER_COST
+        if (profile.money < cost) {
+            showToast("Akşam yemeği ikramı için $cost ₺ gerekli.", "#A84A35")
+            return
+        }
+        _homeLifeState.value = home.copy(
+            guestInvitedToday = true,
+            dishesClean = (home.dishesClean - 18).coerceIn(0, 100),
+            stress = (home.stress - 14).coerceIn(0, 100)
+        )
+        persistHomeWorkLifeState()
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money - cost).coerceAtLeast(0L),
+                    "socialNeed" to (profile.socialNeed + 34).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + 20).coerceAtMost(100),
+                    "reputation" to (profile.reputation + 6)
+                )
+            )
+        }
+        showToast("Komşularla sıcak bir akşam yemeği yendi! (+34 Sosyal, +6 İtibar)", "#2E8B57")
+    }
+
+    fun tendBabyRoutine() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val home = _homeLifeState.value
+        _homeLifeState.value = home.copy(
+            stress = (home.stress - 10).coerceIn(0, 100),
+            laundryClean = (home.laundryClean - 6).coerceIn(0, 100)
+        )
+        persistHomeWorkLifeState()
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "socialNeed" to (profile.socialNeed + 20).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + 16).coerceAtMost(100)
+                )
+            )
+        }
+        showToast("Mama ve uyku rutini tamamlandı, bebek huzurla uyuyor.", "#E5B96B")
+    }
+
+    fun toggleAutoPayBills() {
+        val home = _homeLifeState.value
+        val next = !home.autoPayBills
+        _homeLifeState.value = home.copy(autoPayBills = next)
+        persistHomeWorkLifeState()
+        showToast(if (next) "Otomatik fatura ödeme açıldı." else "Otomatik fatura ödeme kapatıldı.", "#2F6E7E")
+    }
+
+    fun commuteToWork(method: CommuteMethod) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val career = profile.careerEnum()
+        val hasOwnCar = _ownedVehicles.value.any { name ->
+            ROAD_VEHICLE_SPECS.keys.any { it.name == name }
+        }
+        val actualFare = when (method) {
+            CommuteMethod.MINIBUS -> discountedTransportFare(method.baseFare, _politicsState.value.activePolicies)
+            CommuteMethod.TAXI -> discountedTransportFare(method.baseFare, _politicsState.value.activePolicies)
+            else -> method.baseFare
+        }
+        val outcome = HomeWorkLifeCalculator.computeCommuteOutcome(
+            method = method,
+            minuteOfDay = _simMinuteOfDay.value,
+            shiftStartHour = career.startHour,
+            hasOwnCar = hasOwnCar,
+            carFuelPercent = _carFuelPercent.value,
+            fareOverride = actualFare
+        )
+        if (!outcome.allowed) {
+            showToast(outcome.blockReason ?: "Bu ulaşım aracı kullanılamıyor.", "#A84A35")
+            return
+        }
+        if (profile.money < outcome.fare) {
+            showToast("${method.label} için ${outcome.fare} ₺ gerekli.", "#A84A35")
+            return
+        }
+        if (outcome.fuelUsedPct > 0) {
+            _carFuelPercent.value = (_carFuelPercent.value - outcome.fuelUsedPct).coerceIn(0, 100)
+            persistVehicleStats()
+        }
+        _simMinuteOfDay.value = (_simMinuteOfDay.value + method.travelMinutes) % 1440
+        val home = _homeLifeState.value
+        val work = _workLifeState.value
+        _homeLifeState.value = home.copy(stress = (home.stress + outcome.stressDelta).coerceIn(0, 100))
+        _workLifeState.value = work.copy(
+            commuteStatus = outcome.statusLabel,
+            commutedOnTime = outcome.onTime,
+            arrivedLateMinutes = outcome.arrivedMinutesAfterStart,
+            performanceScore = (work.performanceScore + outcome.performanceDelta).coerceIn(10, 100),
+            lastCommuteDay = _simDay.value,
+            onLeaveToday = false
+        )
+        persistHomeWorkLifeState()
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money - outcome.fare).coerceAtLeast(0L),
+                    "isWorking" to true
+                )
+            )
+        }
+        _activeActionLabel.value = "${career.title} mesaisinde"
+        showToast(outcome.statusLabel, if (outcome.onTime) "#2E8B57" else "#A84A35")
+    }
+
+    fun completeDailyCareerTask() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val work = _workLifeState.value
+        if (work.dailyTaskCompleted) {
+            showToast("Bugünkü mesai görevini zaten tamamladın.", "#4F6F61")
+            return
+        }
+        val task = HomeWorkLifeCalculator.dailyTaskForCareer(profile.careerEnum(), _simDay.value)
+        if (profile.energy < task.energyCost) {
+            showToast("Görev için en az ${task.energyCost} enerji gerekiyor.", "#A84A35")
+            return
+        }
+        val home = _homeLifeState.value
+        _homeLifeState.value = home.copy(stress = (home.stress + task.stressDelta).coerceIn(0, 100))
+        _workLifeState.value = work.copy(
+            dailyTaskCompleted = true,
+            performanceScore = (work.performanceScore + 9).coerceIn(10, 100),
+            pendingPaycheck = work.pendingPaycheck + task.payBonus
+        )
+        persistHomeWorkLifeState()
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "energy" to (profile.energy - task.energyCost).coerceAtLeast(5),
+                    "workProgress" to (profile.workProgress + task.progressGain).coerceAtMost(100),
+                    "money" to (profile.money + task.payBonus / 2L),
+                    "reputation" to (profile.reputation + 5)
+                )
+            )
+        }
+        showToast("Görev tamamlandı: ${task.title} (+${task.payBonus} ₺ bordro/avans)", "#2E8B57")
+    }
+
+    fun workRemoteFromHome() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val work = _workLifeState.value
+        if (work.remoteWorkToday) {
+            showToast("Bugün zaten evden çalışma yaptın.", "#4F6F61")
+            return
+        }
+        val home = _homeLifeState.value
+        if (home.activeBreakdown == HomeBreakdownKind.FUSE_TRIP) {
+            showToast("Elektrik sigortası atmışken evden çalışılamaz! Önce sigortayı onar.", "#A84A35")
+            return
+        }
+        val comfort = HomeWorkLifeCalculator.comfortScore(home)
+        val earn = (260L + comfort * 2L)
+        _workLifeState.value = work.copy(
+            remoteWorkToday = true,
+            commuteStatus = "Evden çalışıldı (Home-Office)",
+            performanceScore = (work.performanceScore + 4).coerceIn(10, 100),
+            pendingPaycheck = work.pendingPaycheck + earn
+        )
+        _homeLifeState.value = home.copy(stress = (home.stress - 4).coerceIn(0, 100))
+        persistHomeWorkLifeState()
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "energy" to (profile.energy - 8).coerceAtLeast(10),
+                    "inspiration" to (profile.inspiration + 10).coerceAtMost(100)
+                )
+            )
+        }
+        showToast("Home-office mesaisi tamamlandı! +$earn ₺ maaş bordrosuna eklendi.", "#2F6E7E")
+    }
+
+    fun doOvertimeShift() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val work = _workLifeState.value
+        if (work.overtimeDoneToday) {
+            showToast("Bugün fazla mesai kotanı doldurdun.", "#C99A4E")
+            return
+        }
+        if (profile.energy < 18) {
+            showToast("Fazla mesai için en az 18 enerji gerekiyor.", "#A84A35")
+            return
+        }
+        val bonus = (380L + profile.careerLevel * 110L)
+        _workLifeState.value = work.copy(
+            overtimeDoneToday = true,
+            performanceScore = (work.performanceScore + 6).coerceIn(10, 100),
+            pendingPaycheck = work.pendingPaycheck + bonus
+        )
+        val home = _homeLifeState.value
+        _homeLifeState.value = home.copy(stress = (home.stress + 11).coerceIn(0, 100))
+        persistHomeWorkLifeState()
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "energy" to (profile.energy - 14).coerceAtLeast(5),
+                    "money" to (profile.money + bonus / 2L)
+                )
+            )
+        }
+        showToast("Fazla mesai tamamlandı! +$bonus ₺ toplam kazanç (+%6 Performans)", "#2E8B57")
+    }
+
+    fun takePaidLeaveDay() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val work = _workLifeState.value
+        if (work.onLeaveToday) {
+            showToast("Bugün zaten yıllık izindesin.", "#4F6F61")
+            return
+        }
+        if (work.paidLeaveDaysLeft <= 0) {
+            showToast("Kalan ücretli izin hakkın yok.", "#A84A35")
+            return
+        }
+        _workLifeState.value = work.copy(
+            paidLeaveDaysLeft = work.paidLeaveDaysLeft - 1,
+            onLeaveToday = true,
+            commuteStatus = "Bugün ücretli izinde"
+        )
+        val home = _homeLifeState.value
+        _homeLifeState.value = home.copy(stress = (home.stress - 22).coerceIn(0, 100))
+        persistHomeWorkLifeState()
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "isWorking" to false,
+                    "energy" to (profile.energy + 30).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + 24).coerceAtMost(100)
+                )
+            )
+        }
+        _activeActionLabel.value = null
+        showToast("Ücretli izin onaylandı! Stresin azaldı, iyi dinlenmeler.", "#4F6F61")
+    }
+
+    fun requestSalaryRaise() {
+        val work = _workLifeState.value
+        if (work.raiseRequestedDay == _simDay.value) {
+            showToast("Bugün zaten zam görüşmesi yaptın, yarın tekrar dene.", "#C99A4E")
+            return
+        }
+        if (work.salaryBonusPct >= 40) {
+            showToast("Zaten en yüksek zam kademesindesin (+%40)!", "#2E8B57")
+            return
+        }
+        val approved = HomeWorkLifeCalculator.evaluateRaiseChance(work.performanceScore, work.coworkerBond)
+        if (approved) {
+            val nextBonus = (work.salaryBonusPct + 8).coerceAtMost(40)
+            _workLifeState.value = work.copy(
+                salaryBonusPct = nextBonus,
+                raiseRequestedDay = _simDay.value
+            )
+            persistHomeWorkLifeState()
+            showToast("Tebrikler! Yönetici zam talebini onayladı (Toplam +$nextBonus% maaş).", "#2E8B57")
+        } else {
+            _workLifeState.value = work.copy(raiseRequestedDay = _simDay.value)
+            persistHomeWorkLifeState()
+            showToast("Zam ertelendi. Performansı %72 üstüne çıkar veya ekip bağını güçlendir.", "#A84A35")
+        }
+    }
+
+    fun socializeWithCoworker() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val work = _workLifeState.value
+        _workLifeState.value = work.copy(
+            coworkerBond = (work.coworkerBond + 12).coerceIn(0, 100),
+            performanceScore = (work.performanceScore + 2).coerceIn(10, 100)
+        )
+        val home = _homeLifeState.value
+        _homeLifeState.value = home.copy(stress = (home.stress - 6).coerceIn(0, 100))
+        persistHomeWorkLifeState()
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "socialNeed" to (profile.socialNeed + 18).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + 10).coerceAtMost(100)
+                )
+            )
+        }
+        showToast("İş arkadaşıyla kahve molası verildi! (+12 Ekip Bağı, -6 Stres)", "#C99A4E")
     }
 
     private fun showToast(text: String, hex: String = "#1B2A38") {
