@@ -1219,6 +1219,166 @@ class LocalInkDreamsRepository(
     fun observeInventory(userId: String): Flow<List<InventoryItem>> =
         dao.observeInventory(userId).map { list -> list.map { it.toModel() } }
 
+    suspend fun getInventorySnapshot(userId: String): List<InventoryItem> =
+        dao.getInventory(userId).map { it.toModel() }
+
+    suspend fun getHomeFurnitureSnapshot(userId: String): List<PlacedFurniture> =
+        dao.getHomeFurniture(userId).map { it.toModel() }
+
+    suspend fun getHomeWallsSnapshot(userId: String): List<HomeWallSegment> =
+        dao.getHomeWalls(userId).map { it.toModel() }
+
+    suspend fun getManuscriptsSnapshot(userId: String): List<Manuscript> =
+        dao.getManuscripts(userId).map { it.toModel() }
+
+    suspend fun exportBackupJson(userId: String): Result<String> =
+        GameBackupManager.exportBackupJson(userId, dao)
+
+    suspend fun importBackupJson(userId: String, rawJson: String): Result<BackupImportSummary> =
+        GameBackupManager.importBackupJson(userId, rawJson, dao)
+
+    suspend fun mergeProfileFromCloud(
+        userId: String,
+        cloudMoney: Long,
+        cloudReputation: Int,
+        cloudReaders: Int,
+        cloudHomeTier: Int,
+        cloudSpouseName: String,
+        cloudBackground: String,
+        cloudAppearanceJson: String,
+        cloudUpdatedAtMs: Long
+    ): Result<Boolean> {
+        return try {
+            val local = dao.getProfile(userId) ?: return Result.success(false)
+            val cloudIsNewer = cloudUpdatedAtMs > local.updatedAtMs + 2_000L
+            val localLooksFreshStarter = local.money <= 1_800L && local.reputation <= 15 && local.homeTier <= 1 && local.readers <= 10
+            val cloudHasProgress = cloudMoney > local.money || cloudReputation > local.reputation || cloudHomeTier > local.homeTier || cloudReaders > local.readers
+            if (!cloudIsNewer && !(localLooksFreshStarter && cloudHasProgress)) {
+                return Result.success(false)
+            }
+            val updated = local.copy(
+                money = maxOf(local.money, cloudMoney.coerceIn(0L, 100_000_000L)),
+                reputation = maxOf(local.reputation, cloudReputation.coerceIn(0, 1_000_000)),
+                readers = maxOf(local.readers, cloudReaders.coerceIn(0, 100_000_000)),
+                homeTier = maxOf(local.homeTier, cloudHomeTier.coerceIn(1, 5)),
+                spouseName = local.spouseName.ifBlank { cloudSpouseName.take(60) },
+                background = local.background.ifBlank { cloudBackground.take(40) },
+                appearanceJson = if (local.appearanceJson.isBlank() && cloudAppearanceJson.isNotBlank()) {
+                    cloudAppearanceJson.take(2500)
+                } else {
+                    local.appearanceJson
+                },
+                updatedAtMs = maxOf(local.updatedAtMs, cloudUpdatedAtMs)
+            )
+            dao.upsertProfile(updated)
+            Result.success(true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun mergeInventoryItemFromCloud(userId: String, item: InventoryItem): Result<Boolean> {
+        return try {
+            val safeRef = item.refKey.trim().take(120)
+            if (safeRef.isBlank()) return Result.success(false)
+            val existing = dao.getInventoryByRef(userId, safeRef)
+            if (existing != null) {
+                val mergedQty = maxOf(existing.quantity, item.quantity.coerceIn(1, 9999))
+                val mergedVal = maxOf(existing.value, item.value.coerceIn(0L, 100_000_000L))
+                if (mergedQty == existing.quantity && mergedVal == existing.value) {
+                    return Result.success(false)
+                }
+                dao.upsertInventoryItem(existing.copy(quantity = mergedQty, value = mergedVal))
+                return Result.success(true)
+            }
+            val safeId = item.id.ifBlank { "inv_${userId}_${safeRef.hashCode().toUInt()}" }
+            dao.upsertInventoryItem(
+                item.copy(
+                    id = safeId,
+                    userId = userId,
+                    refKey = safeRef,
+                    title = item.title.take(100),
+                    value = item.value.coerceIn(0L, 100_000_000L),
+                    quantity = item.quantity.coerceIn(1, 9999)
+                ).toEntity()
+            )
+            Result.success(true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun mergeHomeFurnitureFromCloud(userId: String, items: List<PlacedFurniture>): Result<Int> {
+        return try {
+            if (items.isEmpty()) return Result.success(0)
+            val localIds = dao.getHomeFurniture(userId).map { it.id }.toSet()
+            var added = 0
+            for (item in items) {
+                if (item.id.isBlank() || item.id in localIds) continue
+                dao.upsertHomeFurniture(
+                    item.copy(
+                        userId = userId,
+                        gridX = item.gridX.coerceIn(-30, 30),
+                        gridZ = item.gridZ.coerceIn(-30, 30),
+                        rotationQuarter = item.rotationQuarter.coerceIn(0, 3)
+                    ).toEntity()
+                )
+                added++
+            }
+            Result.success(added)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun mergeHomeWallsFromCloud(userId: String, walls: List<HomeWallSegment>): Result<Int> {
+        return try {
+            if (walls.isEmpty()) return Result.success(0)
+            val localIds = dao.getHomeWalls(userId).map { it.id }.toSet()
+            var added = 0
+            for (wall in walls) {
+                if (wall.id.isBlank() || wall.id in localIds) continue
+                dao.upsertHomeWall(
+                    wall.copy(
+                        userId = userId,
+                        gridX = wall.gridX.coerceIn(-30, 30),
+                        gridZ = wall.gridZ.coerceIn(-30, 30)
+                    ).toEntity()
+                )
+                added++
+            }
+            Result.success(added)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun mergeManuscriptFromCloud(userId: String, ms: Manuscript): Result<Boolean> {
+        return try {
+            val safeId = ms.id.ifBlank { return Result.success(false) }
+            val existing = dao.getManuscript(safeId)
+            if (existing != null && existing.updatedAtMs >= ms.updatedAtMs) {
+                return Result.success(false)
+            }
+            dao.upsertManuscript(
+                ms.copy(userId = userId).toEntity(docId = safeId, uid = userId, now = ms.updatedAtMs.coerceAtLeast(System.currentTimeMillis()))
+            )
+            Result.success(true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun addInventoryItem(
         userId: String,
         category: InventoryCategory,

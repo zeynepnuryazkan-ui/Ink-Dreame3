@@ -4,15 +4,22 @@ import android.content.Context
 import androidx.annotation.Keep
 import com.example.R
 import com.example.data.model.ChatMessage
+import com.example.data.model.FurnitureKind
 import com.example.data.model.HomeFloorStyle
+import com.example.data.model.HomeWallSegment
 import com.example.data.model.HomeWallStyle
+import com.example.data.model.InventoryCategory
+import com.example.data.model.InventoryItem
 import com.example.data.model.Manuscript
+import com.example.data.model.PlacedFurniture
 import com.example.data.model.PlayerPresence
 import com.example.data.model.PlayerProfile
 import com.example.data.model.PresenceWorldMeta
 import com.example.data.model.SavedCharacter
 import com.example.data.model.ShowcaseBook
 import com.example.data.model.SocialEvent
+import com.example.data.model.WallKind
+import com.example.data.model.WallOrientation
 import com.example.data.model.embedWorldMetaInAppearanceJson
 import com.example.data.model.parseWorldMetaFromAppearanceJson
 import com.google.firebase.Firebase
@@ -230,6 +237,153 @@ data class CloudShowcaseBookDoc(
         listedActive = listedActive,
         coverHex = coverHex,
         authorPlatform = authorPlatform,
+        createdAtMs = createdAt?.toDate()?.time ?: System.currentTimeMillis(),
+        updatedAtMs = updatedAt?.toDate()?.time ?: System.currentTimeMillis()
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CloudUserProfileDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val fullName: String = "",
+    val penName: String = "",
+    val money: Long = 0L,
+    val reputation: Long = 0L,
+    val readers: Long = 0L,
+    val background: String = "",
+    val spouseName: String = "",
+    val homeTier: Long = 1L,
+    val posX: Double = 0.0,
+    val posZ: Double = 0.0,
+    val facing: Double = 0.0,
+    val appearanceJson: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudInventoryItemDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val category: String = InventoryCategory.ART.name,
+    val refKey: String = "",
+    val title: String = "",
+    val value: Long = 0L,
+    val quantity: Long = 1L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toModel(): InventoryItem = InventoryItem(
+        id = id,
+        userId = userId,
+        category = InventoryCategory.entries.firstOrNull { it.name == category } ?: InventoryCategory.ART,
+        refKey = refKey,
+        title = title,
+        value = value.coerceIn(0L, 100_000_000L),
+        quantity = quantity.toInt().coerceIn(1, 9999)
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CloudHomeFurnitureDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val kind: String = FurnitureKind.DESK.name,
+    val gridX: Long = 0L,
+    val gridZ: Long = 0L,
+    val rotationQuarter: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toModel(): PlacedFurniture = PlacedFurniture(
+        id = id,
+        userId = userId,
+        kind = FurnitureKind.entries.firstOrNull { it.name == kind } ?: FurnitureKind.DESK,
+        gridX = gridX.toInt().coerceIn(-30, 30),
+        gridZ = gridZ.toInt().coerceIn(-30, 30),
+        rotationQuarter = rotationQuarter.toInt().coerceIn(0, 3)
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CloudHomeWallDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val gridX: Long = 0L,
+    val gridZ: Long = 0L,
+    val orientation: String = WallOrientation.NORTH.name,
+    val wallKind: String = WallKind.SOLID.name,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toModel(): HomeWallSegment = HomeWallSegment(
+        id = id,
+        userId = userId,
+        gridX = gridX.toInt().coerceIn(-30, 30),
+        gridZ = gridZ.toInt().coerceIn(-30, 30),
+        orientation = WallOrientation.entries.firstOrNull { it.name == orientation } ?: WallOrientation.NORTH,
+        kind = WallKind.entries.firstOrNull { it.name == wallKind } ?: WallKind.SOLID
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CloudManuscriptDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val title: String = "",
+    val authorName: String = "",
+    val genre: String = "Roman",
+    val synopsis: String = "",
+    val chapterText: String = "",
+    val wordCount: Long = 0L,
+    val quality: Long = 0L,
+    val publisherMode: String = "SELF_PUBLISH",
+    val publisherName: String = "",
+    val royaltyRate: Long = 0L,
+    val advanceAmount: Long = 0L,
+    val printRun: Long = 0L,
+    val unitPrice: Long = 0L,
+    val isbn: String = "",
+    val stage: String = "DRAFT",
+    val stageProgress: Long = 0L,
+    val copiesSold: Long = 0L,
+    val totalRevenue: Long = 0L,
+    val contractYears: Long = 3L,
+    val edition: Long = 1L,
+    val coverHex: String = "#A84A35",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toModel(): Manuscript = Manuscript(
+        id = id,
+        userId = userId,
+        title = title,
+        authorName = authorName,
+        genre = genre,
+        synopsis = synopsis,
+        chapterText = chapterText,
+        wordCount = wordCount.toInt().coerceIn(0, 500_000),
+        quality = quality.toInt().coerceIn(0, 100),
+        publisherMode = publisherMode,
+        publisherName = publisherName,
+        royaltyRate = royaltyRate.toInt().coerceIn(0, 100),
+        advanceAmount = advanceAmount.toInt().coerceIn(0, 100_000_000),
+        printRun = printRun.toInt().coerceIn(0, 500_000),
+        unitPrice = unitPrice.toInt().coerceIn(0, 10_000),
+        isbn = isbn,
+        stage = stage,
+        stageProgress = stageProgress.toInt().coerceIn(0, 100),
+        copiesSold = copiesSold.toInt().coerceIn(0, 100_000_000),
+        totalRevenue = totalRevenue.toInt().coerceIn(0, 100_000_000),
+        contractYears = contractYears.toInt().coerceIn(1, 10),
+        edition = edition.toInt().coerceIn(1, 1000),
+        coverHex = coverHex,
         createdAtMs = createdAt?.toDate()?.time ?: System.currentTimeMillis(),
         updatedAtMs = updatedAt?.toDate()?.time ?: System.currentTimeMillis()
     )
@@ -803,6 +957,196 @@ class CloudMultiplayerRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.GET, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchUserProfile(): Result<CloudUserProfileDoc?> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val ref = db.collection("users").document(uid)
+            docPath = ref.path
+            val snap = ref.get().await()
+            if (!snap.exists()) return Result.success(null)
+            Result.success(
+                snap.toObject(
+                    CloudUserProfileDoc::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchInventoryItems(): Result<List<InventoryItem>> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/inventory"
+        return try {
+            val uid = requireUserId()
+            path = "users/$uid/inventory"
+            val snap = db.collection("users").document(uid).collection("inventory").get().await()
+            Result.success(
+                snap.toObjects(
+                    CloudInventoryItemDoc::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                ).map { it.toModel() }
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun syncInventoryItem(item: InventoryItem): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/inventory"
+        return try {
+            val uid = requireUserId()
+            val safeId = sanitizeDocId(item.id.ifBlank { "inv_${item.refKey}" })
+            val ref = db.collection("users").document(uid).collection("inventory").document(safeId)
+            docPath = ref.path
+            val existingSnap = ref.get().await()
+            val common = mapOf<String, Any>(
+                "category" to item.category.name.take(40),
+                "refKey" to item.refKey.trim().take(120).ifBlank { safeId },
+                "title" to item.title.trim().take(100).ifBlank { "Eşya" },
+                "value" to item.value.coerceIn(0L, 100_000_000L),
+                "quantity" to item.quantity.coerceIn(1, 9999).toLong(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (existingSnap.exists()) {
+                ref.update(common).await()
+            } else {
+                ref.set(common + mapOf("userId" to uid, "createdAt" to FieldValue.serverTimestamp())).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchHomeFurniture(): Result<List<PlacedFurniture>> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/furniture"
+        return try {
+            val uid = requireUserId()
+            path = "users/$uid/furniture"
+            val snap = db.collection("users").document(uid).collection("furniture").get().await()
+            Result.success(
+                snap.toObjects(
+                    CloudHomeFurnitureDoc::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                ).map { it.toModel() }
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun syncHomeFurniture(item: PlacedFurniture): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/furniture"
+        return try {
+            val uid = requireUserId()
+            val safeId = sanitizeDocId(item.id.ifBlank { "f_${System.currentTimeMillis()}" })
+            val ref = db.collection("users").document(uid).collection("furniture").document(safeId)
+            docPath = ref.path
+            val existingSnap = ref.get().await()
+            val common = mapOf<String, Any>(
+                "kind" to item.kind.name.take(40),
+                "gridX" to item.gridX.coerceIn(-30, 30).toLong(),
+                "gridZ" to item.gridZ.coerceIn(-30, 30).toLong(),
+                "rotationQuarter" to item.rotationQuarter.coerceIn(0, 3).toLong(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (existingSnap.exists()) {
+                ref.update(common).await()
+            } else {
+                ref.set(common + mapOf("userId" to uid, "createdAt" to FieldValue.serverTimestamp())).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchHomeWalls(): Result<List<HomeWallSegment>> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/walls"
+        return try {
+            val uid = requireUserId()
+            path = "users/$uid/walls"
+            val snap = db.collection("users").document(uid).collection("walls").get().await()
+            Result.success(
+                snap.toObjects(
+                    CloudHomeWallDoc::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                ).map { it.toModel() }
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun syncHomeWall(wall: HomeWallSegment): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/walls"
+        return try {
+            val uid = requireUserId()
+            val safeId = sanitizeDocId(wall.id.ifBlank { "w_${wall.gridX}_${wall.gridZ}" })
+            val ref = db.collection("users").document(uid).collection("walls").document(safeId)
+            docPath = ref.path
+            val existingSnap = ref.get().await()
+            val common = mapOf<String, Any>(
+                "gridX" to wall.gridX.coerceIn(-30, 30).toLong(),
+                "gridZ" to wall.gridZ.coerceIn(-30, 30).toLong(),
+                "orientation" to wall.orientation.name.take(20),
+                "wallKind" to wall.kind.name.take(30),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (existingSnap.exists()) {
+                ref.update(common).await()
+            } else {
+                ref.set(common + mapOf("userId" to uid, "createdAt" to FieldValue.serverTimestamp())).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchManuscripts(): Result<List<Manuscript>> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/manuscripts"
+        return try {
+            val uid = requireUserId()
+            path = "users/$uid/manuscripts"
+            val snap = db.collection("users").document(uid).collection("manuscripts").get().await()
+            Result.success(
+                snap.toObjects(
+                    CloudManuscriptDoc::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                ).map { it.toModel() }
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
             Result.failure(e)
         }
     }

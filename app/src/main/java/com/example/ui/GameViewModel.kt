@@ -328,6 +328,11 @@ class GameViewModel(
     private var lastLanPosX = Float.NaN
     private var lastLanPosZ = Float.NaN
     private var cloudSyncJob: Job? = null
+    private var cloudRestoreAttempted = false
+    private var lastCloudEconomySyncMs = 0L
+    private var lastCloudInventoryDigest = ""
+    private var lastCloudFurnitureDigest = ""
+    private var lastCloudWallsDigest = ""
     private val seenLanEventKeys = HashSet<String>()
     private val seenLanBookSaleKeys = HashSet<String>()
     private val seenCloudEventKeys = HashSet<String>()
@@ -1071,8 +1076,119 @@ class GameViewModel(
                         val seedWealth = defaultSpouseWealthFor(state.profile.spouseUid, state.profile.spouseName)
                         repository.updateProfileFields(currentUserId, mapOf("spouseMoney" to seedWealth))
                     }
+                    if (!cloudRestoreAttempted && cloudRepository != null && !isSigningOut) {
+                        cloudRestoreAttempted = true
+                        restoreAndSyncCloudBackupOnce(state.profile)
+                    }
                 }
             }
+        }
+    }
+
+    private fun restoreAndSyncCloudBackupOnce(localProfile: PlayerProfile) {
+        val cloud = cloudRepository ?: return
+        viewModelScope.launch {
+            try {
+                // 1. Restore newer or richer cloud profile (money, reputation, readers, homeTier, appearance)
+                var restoredCount = 0
+                cloud.fetchUserProfile().getOrNull()?.let { cloudDoc ->
+                    val merged = repository.mergeProfileFromCloud(
+                        userId = currentUserId,
+                        cloudMoney = cloudDoc.money,
+                        cloudReputation = cloudDoc.reputation.toInt(),
+                        cloudReaders = cloudDoc.readers.toInt(),
+                        cloudHomeTier = cloudDoc.homeTier.toInt(),
+                        cloudSpouseName = cloudDoc.spouseName,
+                        cloudBackground = cloudDoc.background,
+                        cloudAppearanceJson = cloudDoc.appearanceJson,
+                        cloudUpdatedAtMs = cloudDoc.updatedAt?.toDate()?.time ?: 0L
+                    ).getOrDefault(false)
+                    if (merged) restoredCount++
+                }
+
+                // 2. Restore missing purchased inventory items (rings, deeds, businesses, gifts, etc.)
+                cloud.fetchInventoryItems().getOrNull()?.let { cloudInv ->
+                    for (item in cloudInv) {
+                        if (repository.mergeInventoryItemFromCloud(currentUserId, item).getOrDefault(false)) {
+                            restoredCount++
+                        }
+                    }
+                }
+
+                // 3. Restore missing home furniture & walls
+                cloud.fetchHomeFurniture().getOrNull()?.let { cloudFurn ->
+                    restoredCount += repository.mergeHomeFurnitureFromCloud(currentUserId, cloudFurn).getOrDefault(0)
+                }
+                cloud.fetchHomeWalls().getOrNull()?.let { cloudWalls ->
+                    restoredCount += repository.mergeHomeWallsFromCloud(currentUserId, cloudWalls).getOrDefault(0)
+                }
+
+                // 4. Restore missing/newer manuscripts
+                cloud.fetchManuscripts().getOrNull()?.let { cloudMs ->
+                    for (ms in cloudMs) {
+                        if (repository.mergeManuscriptFromCloud(currentUserId, ms).getOrDefault(false)) {
+                            restoredCount++
+                        }
+                    }
+                }
+
+                if (restoredCount > 0) {
+                    showToast("Buluttan $restoredCount kayıt geri yüklendi! Eşyaların ve paran güvende.", "#2F6E7E")
+                }
+
+                // 5. Immediately upload any local-only progress/purchases to Firestore
+                syncCloudEconomyNow(force = true, fallbackProfile = localProfile)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Cloud backup restore warning", e)
+            }
+        }
+    }
+
+    fun syncCloudBackupNow() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        viewModelScope.launch {
+            syncCloudEconomyNow(force = true, fallbackProfile = profile)
+        }
+    }
+
+    private suspend fun syncCloudEconomyNow(force: Boolean = false, fallbackProfile: PlayerProfile? = null) {
+        val cloud = cloudRepository ?: return
+        if (isSigningOut) return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: fallbackProfile ?: return
+        val nowMs = System.currentTimeMillis()
+        if (!force && nowMs - lastCloudEconomySyncMs < 25_000L) return
+
+        val inv = repository.getInventorySnapshot(currentUserId)
+        val furn = repository.getHomeFurnitureSnapshot(currentUserId)
+        val walls = repository.getHomeWallsSnapshot(currentUserId)
+        val invDigest = inv.joinToString("|") { "${it.id}:${it.refKey}:${it.quantity}:${it.value}" }
+        val furnDigest = furn.joinToString("|") { "${it.id}:${it.kind.name}:${it.gridX}:${it.gridZ}:${it.rotationQuarter}" }
+        val wallsDigest = walls.joinToString("|") { "${it.id}:${it.orientation.name}:${it.kind.name}:${it.gridX}:${it.gridZ}" }
+
+        if (!force && invDigest == lastCloudInventoryDigest && furnDigest == lastCloudFurnitureDigest && wallsDigest == lastCloudWallsDigest) {
+            return
+        }
+
+        lastCloudEconomySyncMs = nowMs
+        if (force) {
+            cloud.syncUserProfile(profile, _playerX.value, _playerZ.value, _playerFacing.value)
+        }
+        if (force || invDigest != lastCloudInventoryDigest) {
+            inv.take(150).forEach { cloud.syncInventoryItem(it) }
+            lastCloudInventoryDigest = invDigest
+        }
+        if (force || furnDigest != lastCloudFurnitureDigest) {
+            furn.take(150).forEach { cloud.syncHomeFurniture(it) }
+            lastCloudFurnitureDigest = furnDigest
+        }
+        if (force || wallsDigest != lastCloudWallsDigest) {
+            walls.take(150).forEach { cloud.syncHomeWall(it) }
+            lastCloudWallsDigest = wallsDigest
+        }
+        if (force) {
+            repository.getManuscriptsSnapshot(currentUserId).take(50).forEach { cloud.syncManuscript(it) }
         }
     }
 
@@ -5097,6 +5213,7 @@ class GameViewModel(
                 if (force || nowMs - lastCloudProfileSyncMs >= 45_000L) {
                     lastCloudProfileSyncMs = nowMs
                     cloud.syncUserProfile(profile, px, pz, facing)
+                    syncCloudEconomyNow(force = force, fallbackProfile = profile)
                 }
             }
         }

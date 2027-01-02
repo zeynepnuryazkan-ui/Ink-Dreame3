@@ -115,6 +115,37 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidInventoryItem(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.refKey is string && data.refKey.size() >= 1 && data.refKey.size() <= 120 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.value is int && data.value >= 0 && data.value <= 100000000 &&
+             data.quantity is int && data.quantity >= 1 && data.quantity <= 9999 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidHomeFurniture(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.kind is string && data.kind.size() >= 1 && data.kind.size() <= 40 &&
+             data.gridX is int && data.gridX >= -30 && data.gridX <= 30 &&
+             data.gridZ is int && data.gridZ >= -30 && data.gridZ <= 30 &&
+             data.rotationQuarter is int && data.rotationQuarter >= 0 && data.rotationQuarter <= 3 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidHomeWall(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.gridX is int && data.gridX >= -30 && data.gridX <= 30 &&
+             data.gridZ is int && data.gridZ >= -30 && data.gridZ <= 30 &&
+             data.orientation is string && data.orientation.size() >= 1 && data.orientation.size() <= 20 &&
+             data.wallKind is string && data.wallKind.size() >= 1 && data.wallKind.size() <= 30 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     function isValidChatMessage(data) {
       return data.channelId is string && data.channelId == 'moda_square' &&
              data.senderId is string && data.senderId == request.auth.uid &&
@@ -243,6 +274,93 @@ service cloud.firestore {
                          ]);
 
         allow delete: if isSignedIn() && isValidId(userId) && isValidId(characterId) && request.auth.uid == userId;
+      }
+
+      // --- Collection 2C: Private Synced Inventory (Purchases, Rings, Deeds, Businesses, Gifts) ---
+      match /inventory/{itemId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(itemId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(itemId) &&
+                         request.auth.uid == userId &&
+                         incoming().keys().hasAll(['userId', 'category', 'refKey', 'title', 'value', 'quantity', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'category', 'refKey', 'title', 'value', 'quantity', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidInventoryItem(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(itemId) &&
+                         request.auth.uid == userId &&
+                         isValidInventoryItem(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'category', 'refKey', 'title', 'value', 'quantity', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(itemId) && request.auth.uid == userId;
+      }
+
+      // --- Collection 2D: Private Synced Home Furniture ---
+      match /furniture/{furnitureId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(furnitureId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(furnitureId) &&
+                         request.auth.uid == userId &&
+                         incoming().keys().hasAll(['userId', 'kind', 'gridX', 'gridZ', 'rotationQuarter', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'kind', 'gridX', 'gridZ', 'rotationQuarter', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidHomeFurniture(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(furnitureId) &&
+                         request.auth.uid == userId &&
+                         isValidHomeFurniture(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'kind', 'gridX', 'gridZ', 'rotationQuarter', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(furnitureId) && request.auth.uid == userId;
+      }
+
+      // --- Collection 2E: Private Synced Home Walls & Doors ---
+      match /walls/{wallId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(wallId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(wallId) &&
+                         request.auth.uid == userId &&
+                         incoming().keys().hasAll(['userId', 'gridX', 'gridZ', 'orientation', 'wallKind', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'gridX', 'gridZ', 'orientation', 'wallKind', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidHomeWall(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(wallId) &&
+                         request.auth.uid == userId &&
+                         isValidHomeWall(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'gridX', 'gridZ', 'orientation', 'wallKind', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(wallId) && request.auth.uid == userId;
       }
     }
 

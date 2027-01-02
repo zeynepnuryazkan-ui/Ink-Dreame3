@@ -1366,5 +1366,342 @@ class GameSystemsTest {
             db.close()
         }
     }
+
+    @Test
+    fun `backup export and import preserves purchases and progress, strips auth secrets, rejects tampering, and isolates userId`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, InkDreamsDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = db.dao()
+            val repo = LocalInkDreamsRepository(dao)
+
+            // Create source account with password + recovery code + security question
+            val src = repo.registerInGameWithRecovery(
+                username = "yedek_kaynak",
+                displayName = "Deniz",
+                password = "secretPassword99",
+                securityQuestion = "İlk evcil hayvan?",
+                securityAnswer = "Pamuk"
+            ).getOrThrow()
+
+            val now = System.currentTimeMillis()
+            fun starterProfile(uid: String, name: String, money: Long = 1000L, rep: Int = 10, readers: Int = 5, tier: Int = 1) =
+                com.example.data.local.PlayerProfileEntity(
+                    userId = uid,
+                    fullName = name,
+                    penName = name,
+                    background = "ROMANCI",
+                    aspiration = "BESTSELLER",
+                    personalityTraits = "CREATIVE",
+                    careerId = "WRITER",
+                    careerLevel = 1,
+                    workProgress = 0,
+                    isWorking = false,
+                    money = money,
+                    hunger = 80,
+                    energy = 80,
+                    inspiration = 80,
+                    hygiene = 80,
+                    funNeed = 80,
+                    socialNeed = 80,
+                    reputation = rep,
+                    readers = readers,
+                    posX = 0.0,
+                    posZ = 0.0,
+                    facing = 0.0,
+                    bodyHeight = 1.0f,
+                    bodyBuild = 0.5f,
+                    shoulderWidth = 0.5f,
+                    faceRoundness = 0.5f,
+                    skinTone = "#E4B896",
+                    hairStyle = "WAVY",
+                    hairColor = "#2C1E1A",
+                    eyeColor = "#4A3728",
+                    outfitStyle = "TRENCH",
+                    outfitColor = "#2F6E7E",
+                    glassesOn = false,
+                    ownedRing = "",
+                    spouseName = "",
+                    spouseUid = "",
+                    weddingVenue = "",
+                    childName = "",
+                    childAgeStage = "",
+                    homeFloorStyle = com.example.data.model.HomeFloorStyle.entries.first().name,
+                    homeWallStyle = com.example.data.model.HomeWallStyle.entries.first().name,
+                    homeTier = tier,
+                    lastSeenMs = now,
+                    createdAtMs = now,
+                    updatedAtMs = now
+                )
+
+            dao.upsertProfile(
+                starterProfile(src.userId, "Deniz", money = 42500L, rep = 340, readers = 12800, tier = 3).copy(
+                    ownedRing = "Pırlanta Tektaş",
+                    spouseName = "Kaan"
+                )
+            )
+            dao.upsertInventoryItem(
+                com.example.data.local.InventoryItemEntity(
+                    id = "inv_src_1",
+                    userId = src.userId,
+                    category = com.example.data.model.InventoryCategory.GIFT.name,
+                    refKey = "ring_diamond_src",
+                    title = "Pırlanta Tektaş",
+                    value = 18000L,
+                    quantity = 2,
+                    createdAtMs = now
+                )
+            )
+            dao.upsertHomeFurniture(
+                com.example.data.local.HomeFurnitureEntity(
+                    id = "furn_src_1",
+                    userId = src.userId,
+                    kind = com.example.data.model.FurnitureKind.BOOKCASE.name,
+                    gridX = 3,
+                    gridZ = 2,
+                    rotationQuarter = 1,
+                    createdAtMs = now
+                )
+            )
+            dao.upsertHomeWall(
+                com.example.data.local.HomeWallEntity(
+                    id = "wall_src_1",
+                    userId = src.userId,
+                    gridX = 1,
+                    gridZ = 0,
+                    orientation = com.example.data.model.WallOrientation.NORTH.name,
+                    wallKind = com.example.data.model.WallKind.DOOR.name,
+                    createdAtMs = now
+                )
+            )
+            dao.upsertManuscript(
+                com.example.data.local.ManuscriptEntity(
+                    id = "ms_src_1",
+                    userId = src.userId,
+                    title = "Moda Sahilinde Kış",
+                    genre = "Roman",
+                    synopsis = "Özet",
+                    chapterText = "İlk bölüm metni.",
+                    wordCount = 240,
+                    quality = 88,
+                    stage = "PUBLISHED",
+                    stageProgress = 100,
+                    publisherMode = "SELF_PUBLISH",
+                    publisherName = "Ink Press",
+                    authorName = "Deniz",
+                    royaltyRate = 70,
+                    advanceAmount = 5000,
+                    paperType = "Ivory 70gr",
+                    bindingType = "Karton Kapak",
+                    printRun = 1000,
+                    unitPrice = 220,
+                    isbn = "978-625-000-010-3",
+                    bandrolCode = "",
+                    copiesSold = 650,
+                    totalRevenue = 14300,
+                    venueBonus = 0,
+                    coverHex = "#2F6E7E",
+                    contractYears = 3,
+                    edition = 1,
+                    revisionRequired = false,
+                    revisionNote = "",
+                    signingEventDone = false,
+                    pendingRoyalty = 0,
+                    translatedLanguages = "EN",
+                    createdAtMs = now,
+                    updatedAtMs = now
+                )
+            )
+
+            // Export JSON and verify auth secrets are strictly excluded
+            val exported = repo.exportBackupJson(src.userId).getOrThrow()
+            assertFalse(exported.contains("passwordHash"))
+            assertFalse(exported.contains("passwordSalt"))
+            assertFalse(exported.contains("recoveryCodeHash"))
+            assertFalse(exported.contains("securityAnswerHash"))
+            assertFalse(exported.contains("secretPassword99"))
+            assertFalse(exported.contains(src.recoveryCode))
+            assertFalse(exported.contains("Pamuk"))
+
+            // Tampered payload must be rejected by SHA-256 check
+            val tampered = exported.replace("42500", "99999999")
+            assertTrue(repo.importBackupJson(src.userId, tampered).isFailure)
+
+            // Import into a brand-new account and verify foreign userId isolation + full restoration
+            val destUid = repo.quickStartGuest().getOrThrow()
+            dao.upsertProfile(starterProfile(destUid, "Misafir", money = 1000L, rep = 5, readers = 1, tier = 1))
+            val summary = repo.importBackupJson(destUid, exported).getOrThrow()
+            assertEquals(42500L, summary.restoredMoney)
+            assertEquals(1, summary.inventoryMerged)
+            assertEquals(1, summary.furnitureRestored)
+            assertEquals(1, summary.wallsRestored)
+            assertEquals(1, summary.manuscriptsRestored)
+
+            val destProfile = dao.getProfile(destUid)!!
+            assertEquals(42500L, destProfile.money)
+            assertEquals(340, destProfile.reputation)
+            assertEquals(12800, destProfile.readers)
+            assertEquals(3, destProfile.homeTier)
+            assertEquals("Pırlanta Tektaş", destProfile.ownedRing)
+
+            val destInv = repo.getInventorySnapshot(destUid)
+            assertEquals(1, destInv.size)
+            assertEquals(destUid, destInv.first().userId)
+            assertEquals(2, destInv.first().quantity)
+
+            val destFurn = repo.getHomeFurnitureSnapshot(destUid)
+            assertTrue(destFurn.all { it.userId == destUid })
+            assertTrue(destFurn.any { it.kind == com.example.data.model.FurnitureKind.BOOKCASE && it.gridX == 3 && it.gridZ == 2 })
+
+            val destWalls = repo.getHomeWallsSnapshot(destUid)
+            assertTrue(destWalls.all { it.userId == destUid })
+            assertTrue(destWalls.any { it.orientation == com.example.data.model.WallOrientation.NORTH && it.kind == com.example.data.model.WallKind.DOOR })
+
+            val destMs = repo.getManuscriptsSnapshot(destUid)
+            assertTrue(destMs.any { it.title == "Moda Sahilinde Kış" && it.userId == destUid })
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `cloud merge preserves higher local progress and restores higher cloud purchases`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, InkDreamsDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = db.dao()
+            val repo = LocalInkDreamsRepository(dao)
+            val uid = repo.activateCloudAccount("cloudMerge01", "Yazar").getOrThrow()
+            val now = System.currentTimeMillis()
+            dao.upsertProfile(
+                com.example.data.local.PlayerProfileEntity(
+                    userId = uid,
+                    fullName = "Yazar",
+                    penName = "Yazar",
+                    background = "ROMANCI",
+                    aspiration = "BESTSELLER",
+                    personalityTraits = "CREATIVE",
+                    careerId = "WRITER",
+                    careerLevel = 1,
+                    workProgress = 0,
+                    isWorking = false,
+                    money = 5000L,
+                    hunger = 80,
+                    energy = 80,
+                    inspiration = 80,
+                    hygiene = 80,
+                    funNeed = 80,
+                    socialNeed = 80,
+                    reputation = 120,
+                    readers = 400,
+                    posX = 0.0,
+                    posZ = 0.0,
+                    facing = 0.0,
+                    bodyHeight = 1.0f,
+                    bodyBuild = 0.5f,
+                    shoulderWidth = 0.5f,
+                    faceRoundness = 0.5f,
+                    skinTone = "#E4B896",
+                    hairStyle = "WAVY",
+                    hairColor = "#2C1E1A",
+                    eyeColor = "#4A3728",
+                    outfitStyle = "TRENCH",
+                    outfitColor = "#2F6E7E",
+                    glassesOn = false,
+                    ownedRing = "",
+                    spouseName = "",
+                    spouseUid = "",
+                    weddingVenue = "",
+                    childName = "",
+                    childAgeStage = "",
+                    homeFloorStyle = com.example.data.model.HomeFloorStyle.entries.first().name,
+                    homeWallStyle = com.example.data.model.HomeWallStyle.entries.first().name,
+                    homeTier = 2,
+                    lastSeenMs = now,
+                    createdAtMs = now,
+                    updatedAtMs = now
+                )
+            )
+
+            // Stale cloud doc with lower balance must NOT downgrade local progress
+            val mergedFromStale = repo.mergeProfileFromCloud(
+                userId = uid,
+                cloudMoney = 1000L,
+                cloudReputation = 50,
+                cloudReaders = 100,
+                cloudHomeTier = 1,
+                cloudSpouseName = "Can",
+                cloudBackground = "ROMANCI",
+                cloudAppearanceJson = "",
+                cloudUpdatedAtMs = now - 5_000L
+            )
+            assertTrue(mergedFromStale.isSuccess)
+            assertFalse(mergedFromStale.getOrThrow())
+            val afterStale = dao.getProfile(uid)!!
+            assertEquals(5000L, afterStale.money)
+            assertEquals(120, afterStale.reputation)
+            assertEquals(2, afterStale.homeTier)
+
+            // Newer cloud doc with higher balance restores wealth while preserving existing fields
+            val mergedFromRich = repo.mergeProfileFromCloud(
+                userId = uid,
+                cloudMoney = 82000L,
+                cloudReputation = 500,
+                cloudReaders = 15000,
+                cloudHomeTier = 4,
+                cloudSpouseName = "Can",
+                cloudBackground = "ROMANCI",
+                cloudAppearanceJson = "",
+                cloudUpdatedAtMs = now + 10_000L
+            )
+            assertTrue(mergedFromRich.isSuccess)
+            assertTrue(mergedFromRich.getOrThrow())
+            val afterRich = dao.getProfile(uid)!!
+            assertEquals(82000L, afterRich.money)
+            assertEquals(500, afterRich.reputation)
+            assertEquals(4, afterRich.homeTier)
+            assertEquals("Can", afterRich.spouseName)
+
+            // Cloud inventory merge keeps higher quantity & value
+            assertTrue(
+                repo.mergeInventoryItemFromCloud(
+                    userId = uid,
+                    item = com.example.data.model.InventoryItem(
+                        id = "inv_c1",
+                        userId = uid,
+                        category = com.example.data.model.InventoryCategory.ART,
+                        refKey = "art_bosphorus",
+                        title = "Boğaz Tablosu",
+                        value = 7500L,
+                        quantity = 3
+                    )
+                ).getOrThrow()
+            )
+            assertFalse(
+                repo.mergeInventoryItemFromCloud(
+                    userId = uid,
+                    item = com.example.data.model.InventoryItem(
+                        id = "inv_c1",
+                        userId = uid,
+                        category = com.example.data.model.InventoryCategory.ART,
+                        refKey = "art_bosphorus",
+                        title = "Boğaz Tablosu",
+                        value = 5000L,
+                        quantity = 1
+                    )
+                ).getOrThrow()
+            )
+            val inv = repo.getInventorySnapshot(uid)
+            assertEquals(1, inv.size)
+            assertEquals(3, inv.first().quantity)
+            assertEquals(7500L, inv.first().value)
+        } finally {
+            db.close()
+        }
+    }
 }
 

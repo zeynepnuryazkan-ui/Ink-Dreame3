@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bathtub
 import androidx.compose.material.icons.rounded.Bed
 import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Chair
 import androidx.compose.material.icons.rounded.ChildCare
@@ -176,7 +177,8 @@ fun GameWorldScreen(
     viewModel: GameViewModel,
     profile: PlayerProfile,
     onSignOut: () -> Unit,
-    onManageRecoveryCode: (() -> Unit)? = null
+    onManageRecoveryCode: (() -> Unit)? = null,
+    onOpenBackupDialog: (() -> Unit)? = null
 ) {
     val playerX by viewModel.playerX.collectAsStateWithLifecycle()
     val playerZ by viewModel.playerZ.collectAsStateWithLifecycle()
@@ -646,6 +648,26 @@ fun GameWorldScreen(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Ev İnşası · 360° Döndür", style = MaterialTheme.typography.labelMedium, color = ParchmentLight)
                                 }
+                            }
+                        }
+                    }
+
+                    if (onOpenBackupDialog != null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = InkNavyDeep.copy(alpha = 0.82f),
+                            border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.55f))
+                        ) {
+                            IconButton(
+                                onClick = onOpenBackupDialog,
+                                modifier = Modifier.testTag("account_backup_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Backup,
+                                    contentDescription = "Yedekle ve Geri Yükle",
+                                    tint = BrassGold,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }

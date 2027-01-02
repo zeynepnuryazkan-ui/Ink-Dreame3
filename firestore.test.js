@@ -368,4 +368,87 @@ test("Multi-character subcollection enforces owner isolation, size caps, and upd
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("characters").doc("chr_1").delete());
 });
 
+test("Inventory, furniture, and walls subcollections enforce owner isolation, immutability, and bounds", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const past = new Date(Date.now() - 3000);
 
+  // Inventory CRUD & isolation
+  const invRef = aliceDb.collection("users").doc(ALICE_UID).collection("inventory").doc("inv_1");
+  await assertSucceeds(
+    invRef.set({
+      userId: ALICE_UID,
+      category: "RING",
+      refKey: "ring_diamond",
+      title: "Pırlanta Yüzük",
+      value: 15000,
+      quantity: 1,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("inventory").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("inventory").get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("inventory").doc("inv_1").get());
+  await assertSucceeds(invRef.update({ quantity: 2, updatedAt: new Date(Date.now() - 500) }));
+  await assertFails(invRef.update({ quantity: 0, updatedAt: new Date(Date.now() - 500) }));
+  await assertFails(invRef.update({ createdAt: new Date(Date.now() - 500), updatedAt: new Date(Date.now() - 500) }));
+  await assertFails(invRef.update({ userId: BOB_UID, updatedAt: new Date(Date.now() - 500) }));
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("inventory").doc("inv_1").delete());
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("inventory").doc("inv_bad").set({
+      id: "inv_bad",
+      userId: ALICE_UID,
+      category: "RING",
+      refKey: "x",
+      title: "Bad",
+      value: 100,
+      quantity: 1,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(invRef.delete());
+
+  // Furniture CRUD & bounds
+  const furnRef = aliceDb.collection("users").doc(ALICE_UID).collection("furniture").doc("furn_1");
+  await assertSucceeds(
+    furnRef.set({
+      userId: ALICE_UID,
+      kind: "DESK",
+      gridX: 2,
+      gridZ: -1,
+      rotationQuarter: 1,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("furniture").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("furniture").get());
+  await assertSucceeds(furnRef.update({ gridX: 3, rotationQuarter: 2, updatedAt: new Date(Date.now() - 500) }));
+  await assertFails(furnRef.update({ rotationQuarter: 5, updatedAt: new Date(Date.now() - 500) }));
+  await assertFails(furnRef.update({ gridX: 99, updatedAt: new Date(Date.now() - 500) }));
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("furniture").doc("furn_1").update({ gridX: 0 }));
+  await assertSucceeds(furnRef.delete());
+
+  // Walls CRUD & bounds
+  const wallRef = aliceDb.collection("users").doc(ALICE_UID).collection("walls").doc("wall_1");
+  await assertSucceeds(
+    wallRef.set({
+      userId: ALICE_UID,
+      gridX: 0,
+      gridZ: 2,
+      orientation: "NORTH",
+      wallKind: "DOOR",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("walls").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("walls").get());
+  await assertSucceeds(wallRef.update({ wallKind: "WINDOW", updatedAt: new Date(Date.now() - 500) }));
+  await assertFails(wallRef.update({ gridZ: -50, updatedAt: new Date(Date.now() - 500) }));
+  await assertFails(wallRef.update({ extraField: true, updatedAt: new Date(Date.now() - 500) }));
+  await assertSucceeds(wallRef.delete());
+});

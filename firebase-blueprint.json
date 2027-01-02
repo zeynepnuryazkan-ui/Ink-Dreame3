@@ -107,6 +107,52 @@
       },
       "required": ["userId", "slotName", "fullName", "penName", "createdAt", "updatedAt"]
     },
+    "CloudInventoryItem": {
+      "title": "CloudInventoryItem",
+      "description": "Private synced purchased inventory item (rings, deeds, businesses, gifts, collectibles).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "category": { "type": "string" },
+        "refKey": { "type": "string" },
+        "title": { "type": "string" },
+        "value": { "type": "integer" },
+        "quantity": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "category", "refKey", "title", "value", "quantity", "createdAt", "updatedAt"]
+    },
+    "CloudHomeFurniture": {
+      "title": "CloudHomeFurniture",
+      "description": "Private synced placed home furniture item.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "kind": { "type": "string" },
+        "gridX": { "type": "integer" },
+        "gridZ": { "type": "integer" },
+        "rotationQuarter": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "kind", "gridX", "gridZ", "rotationQuarter", "createdAt", "updatedAt"]
+    },
+    "CloudHomeWall": {
+      "title": "CloudHomeWall",
+      "description": "Private synced home wall/door/window segment.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "gridX": { "type": "integer" },
+        "gridZ": { "type": "integer" },
+        "orientation": { "type": "string" },
+        "wallKind": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "gridX", "gridZ", "orientation", "wallKind", "createdAt", "updatedAt"]
+    },
     "ChatMessage": {
       "title": "ChatMessage",
       "description": "Public immutable square chat message shared between Android and Web players in Moda Meydanı.",
@@ -178,6 +224,18 @@
     "/users/{userId}/characters/{characterId}": {
       "schema": { "$ref": "#/entities/CloudSavedCharacter" },
       "description": "Private synced multi-character slots belonging to the authenticated user."
+    },
+    "/users/{userId}/inventory/{itemId}": {
+      "schema": { "$ref": "#/entities/CloudInventoryItem" },
+      "description": "Private synced purchases and inventory items owned by the authenticated user."
+    },
+    "/users/{userId}/furniture/{furnitureId}": {
+      "schema": { "$ref": "#/entities/CloudHomeFurniture" },
+      "description": "Private synced placed home furniture owned by the authenticated user."
+    },
+    "/users/{userId}/walls/{wallId}": {
+      "schema": { "$ref": "#/entities/CloudHomeWall" },
+      "description": "Private synced home walls and doors owned by the authenticated user."
     },
     "/presence/{userId}": {
       "schema": { "$ref": "#/entities/PlayerPresence" },

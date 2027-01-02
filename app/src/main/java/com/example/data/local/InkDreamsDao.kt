@@ -50,6 +50,9 @@ interface InkDreamsDao {
     @Query("SELECT * FROM manuscripts WHERE userId = :userId ORDER BY updatedAtMs DESC")
     fun observeManuscripts(userId: String): Flow<List<ManuscriptEntity>>
 
+    @Query("SELECT * FROM manuscripts WHERE userId = :userId ORDER BY updatedAtMs DESC")
+    suspend fun getManuscripts(userId: String): List<ManuscriptEntity>
+
     @Query("SELECT * FROM manuscripts WHERE id = :id LIMIT 1")
     suspend fun getManuscript(id: String): ManuscriptEntity?
 
@@ -106,6 +109,9 @@ interface InkDreamsDao {
     @Query("SELECT * FROM home_furniture WHERE userId = :userId ORDER BY createdAtMs ASC")
     fun observeHomeFurniture(userId: String): Flow<List<HomeFurnitureEntity>>
 
+    @Query("SELECT * FROM home_furniture WHERE userId = :userId ORDER BY createdAtMs ASC")
+    suspend fun getHomeFurniture(userId: String): List<HomeFurnitureEntity>
+
     @Query("SELECT COUNT(*) FROM home_furniture WHERE userId = :userId")
     suspend fun countHomeFurniture(userId: String): Int
 
@@ -121,6 +127,9 @@ interface InkDreamsDao {
     // --- Home Walls / Doors / Windows ---
     @Query("SELECT * FROM home_walls WHERE userId = :userId")
     fun observeHomeWalls(userId: String): Flow<List<HomeWallEntity>>
+
+    @Query("SELECT * FROM home_walls WHERE userId = :userId")
+    suspend fun getHomeWalls(userId: String): List<HomeWallEntity>
 
     @Query("SELECT COUNT(*) FROM home_walls WHERE userId = :userId")
     suspend fun countHomeWalls(userId: String): Int
@@ -147,6 +156,9 @@ interface InkDreamsDao {
     // --- Sim Inventory ---
     @Query("SELECT * FROM inventory_items WHERE userId = :userId ORDER BY createdAtMs DESC")
     fun observeInventory(userId: String): Flow<List<InventoryItemEntity>>
+
+    @Query("SELECT * FROM inventory_items WHERE userId = :userId ORDER BY createdAtMs DESC")
+    suspend fun getInventory(userId: String): List<InventoryItemEntity>
 
     @Query("SELECT * FROM inventory_items WHERE userId = :userId AND refKey = :refKey LIMIT 1")
     suspend fun getInventoryByRef(userId: String, refKey: String): InventoryItemEntity?

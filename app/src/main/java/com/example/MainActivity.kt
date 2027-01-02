@@ -38,6 +38,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.credentials.CredentialManager
+import com.example.auth.AccountBackupDialog
 import com.example.auth.AuthScreen
 import com.example.auth.ManageRecoveryCodeDialog
 import com.example.auth.signOutGoogleAndClearCredentials
@@ -220,6 +221,7 @@ private fun AuthenticatedGameHost(
         is ProfileUiState.Ready -> {
             var localAccount by remember(currentUserId) { mutableStateOf<LocalAccountEntity?>(null) }
             var showManageRecoveryDialog by remember(currentUserId) { mutableStateOf(false) }
+            var showBackupDialog by remember(currentUserId) { mutableStateOf(false) }
             LaunchedEffect(currentUserId, showManageRecoveryDialog) {
                 localAccount = repository.getAccountSummary(currentUserId)
             }
@@ -237,7 +239,8 @@ private fun AuthenticatedGameHost(
                     { showManageRecoveryDialog = true }
                 } else {
                     null
-                }
+                },
+                onOpenBackupDialog = { showBackupDialog = true }
             )
 
             if (showManageRecoveryDialog && currentAcc != null) {
@@ -247,6 +250,20 @@ private fun AuthenticatedGameHost(
                     hasExistingCode = currentAcc.recoveryCodeHash.isNotBlank(),
                     repository = repository,
                     onDismiss = { showManageRecoveryDialog = false }
+                )
+            }
+
+            if (showBackupDialog) {
+                AccountBackupDialog(
+                    userId = currentUserId,
+                    isCloudConnected = cloudRepository != null,
+                    repository = repository,
+                    onManualCloudSync = if (cloudRepository != null) {
+                        { gameViewModel.syncCloudBackupNow() }
+                    } else {
+                        null
+                    },
+                    onDismiss = { showBackupDialog = false }
                 )
             }
         }
