@@ -41,6 +41,14 @@ private object FilamentInitializer {
     }
 }
 
+private data class GlbBasePlacement(
+    val transform: FloatArray,
+    val pivotX: Float,
+    val pivotY: Float,
+    val pivotZ: Float,
+    val halfHeight: Float
+)
+
 /**
  * Google Filament PBR viewer for real rigged human `.glb` (glTF 2.0) models.
  * Renders via TextureView so Compose Studio controls float cleanly on top.
@@ -63,7 +71,7 @@ fun FilamentGlbCharacterView(
     val choreographer = remember { Choreographer.getInstance() }
 
     var viewerRef by remember { mutableStateOf<ModelViewer?>(null) }
-    var baseTransform by remember { mutableStateOf<FloatArray?>(null) }
+    var basePlacement by remember { mutableStateOf<GlbBasePlacement?>(null) }
     var isPaused by remember { mutableStateOf(false) }
 
     val initError = remember {
@@ -85,6 +93,8 @@ fun FilamentGlbCharacterView(
 
         onLoadingChanged(true)
         onError(null)
+        basePlacement = null
+
         val bufferResult = withContext(Dispatchers.IO) {
             GlbCharacterStorage.loadGlbDirectBuffer(context, modelId)
         }
@@ -93,17 +103,46 @@ fun FilamentGlbCharacterView(
                 viewer.destroyModel()
                 viewer.loadModelGlb(buffer)
                 viewer.transformToUnitCube()
+
                 val asset = viewer.asset
+                val anim = viewer.animator
+                // Evaluate first animation frame immediately so skinned rigs never collapse on frame 0
+                if (anim != null && anim.animationCount > 0) {
+                    val idx = selectedAnimationIndex.coerceIn(0, anim.animationCount - 1)
+                    anim.applyAnimation(idx, 0f)
+                    anim.updateBoneMatrices()
+                }
+
                 if (asset != null) {
                     val tm = viewer.engine.transformManager
                     val rootInst = tm.getInstance(asset.root)
                     if (rootInst != 0) {
-                        val m = FloatArray(16)
-                        tm.getTransform(rootInst, m)
-                        baseTransform = m
+                        val baseMat = FloatArray(16)
+                        tm.getTransform(rootInst, baseMat)
+
+                        // Compute the ACTUAL world-space center of the normalized model
+                        // (ModelViewer.transformToUnitCube centers the model at z = -4.0, NOT origin!)
+                        val bbox = asset.boundingBox
+                        val c = bbox.center
+                        val h = bbox.halfExtent
+                        val worldCenter = FloatArray(4)
+                        Matrix.multiplyMV(worldCenter, 0, baseMat, 0, floatArrayOf(c[0], c[1], c[2], 1f), 0)
+                        val px = if (worldCenter[0].isFinite()) worldCenter[0] else 0f
+                        val py = if (worldCenter[1].isFinite()) worldCenter[1] else 0f
+                        val pz = if (worldCenter[2].isFinite()) worldCenter[2] else -4f
+
+                        // Estimate vertical half-height after uniform scaling
+                        val scaleY = kotlin.math.sqrt(
+                            baseMat[4] * baseMat[4] + baseMat[5] * baseMat[5] + baseMat[6] * baseMat[6]
+                        ).coerceAtLeast(1e-4f)
+                        val halfH = (h[1] * scaleY).coerceIn(0.35f, 1.15f)
+
+                        val placement = GlbBasePlacement(baseMat, px, py, pz, halfH)
+                        basePlacement = placement
+                        applyModelPresetTransform(viewer, placement, cameraPreset, cameraZoom)
                     }
                 }
-                val anim = viewer.animator
+
                 val names = if (anim != null && anim.animationCount > 0) {
                     (0 until anim.animationCount).map { idx ->
                         anim.getAnimationName(idx).ifBlank { "Animasyon ${idx + 1}" }
@@ -132,31 +171,13 @@ fun FilamentGlbCharacterView(
         runCatching { applyFilamentLighting(viewer, lightingMode) }
     }
 
-    // Apply camera preset orientation + focus zoom directly on the asset root transform
-    LaunchedEffect(cameraPreset, cameraPresetTick, cameraZoom, baseTransform, viewerRef) {
+    // Orbit, scale & vertically frame AROUND the model's true world pivot (so it never flies off-screen!)
+    LaunchedEffect(cameraPreset, cameraPresetTick, cameraZoom, basePlacement, viewerRef) {
         val viewer = viewerRef ?: return@LaunchedEffect
-        val base = baseTransform ?: return@LaunchedEffect
-        val asset = viewer.asset ?: return@LaunchedEffect
-        val tm = viewer.engine.transformManager
-        val rootInst = tm.getInstance(asset.root)
-        if (rootInst == 0) return@LaunchedEffect
-
-        val outMat = FloatArray(16)
-        val modMat = FloatArray(16)
-        Matrix.setIdentityM(modMat, 0)
-
-        val focusShiftY = when {
-            cameraPreset.focusHead -> -0.54f
-            cameraPreset.focusFeet -> 0.56f
-            else -> 0.0f
+        val placement = basePlacement ?: return@LaunchedEffect
+        runCatching {
+            applyModelPresetTransform(viewer, placement, cameraPreset, cameraZoom)
         }
-        val zoomScale = (cameraZoom / 1.0f).coerceIn(0.65f, 2.75f)
-        // Model yaw faces +Z at FRONT; presets match Studio yaw convention
-        Matrix.translateM(modMat, 0, 0f, focusShiftY * zoomScale.coerceAtMost(1.8f), 0f)
-        Matrix.scaleM(modMat, 0, zoomScale, zoomScale, zoomScale)
-        Matrix.rotateM(modMat, 0, cameraPreset.yawDeg, 0f, 1f, 0f)
-        Matrix.multiplyMM(outMat, 0, modMat, 0, base, 0)
-        tm.setTransform(rootInst, outMat)
     }
 
     // Lifecycle & Choreographer frame loop
@@ -199,8 +220,14 @@ fun FilamentGlbCharacterView(
             viewerRef?.let { viewer ->
                 runCatching {
                     viewer.destroyModel()
-                    viewer.scene.skybox?.let { viewer.engine.destroySkybox(it) }
-                    viewer.scene.indirectLight?.let { viewer.engine.destroyIndirectLight(it) }
+                    viewer.scene.skybox?.let { sb ->
+                        viewer.scene.skybox = null
+                        viewer.engine.destroySkybox(sb)
+                    }
+                    viewer.scene.indirectLight?.let { il ->
+                        viewer.scene.indirectLight = null
+                        viewer.engine.destroyIndirectLight(il)
+                    }
                 }
             }
         }
@@ -210,6 +237,7 @@ fun FilamentGlbCharacterView(
         modifier = modifier,
         factory = { ctx ->
             TextureView(ctx).apply {
+                isOpaque = true
                 if (initError == null) {
                     val viewer = runCatching { ModelViewer(this) }.getOrNull()
                     if (viewer != null) {
@@ -229,54 +257,91 @@ fun FilamentGlbCharacterView(
     )
 }
 
+private fun applyModelPresetTransform(
+    viewer: ModelViewer,
+    placement: GlbBasePlacement,
+    cameraPreset: StudioCameraPreset,
+    cameraZoom: Float
+) {
+    val asset = viewer.asset ?: return
+    val tm = viewer.engine.transformManager
+    val rootInst = tm.getInstance(asset.root)
+    if (rootInst == 0) return
+
+    val zoomScale = cameraZoom.coerceIn(0.65f, 2.25f)
+    val shiftY = when {
+        cameraPreset.focusHead -> -placement.halfHeight * 0.68f * zoomScale.coerceAtMost(1.75f)
+        cameraPreset.focusFeet -> placement.halfHeight * 0.72f * zoomScale.coerceAtMost(1.75f)
+        else -> 0f
+    }
+
+    // Pivot cleanly around (px, py, pz): T(px, py + shiftY, pz) * S(zoom) * R_y(yaw) * T(-px, -py, -pz) * base
+    val modMat = FloatArray(16)
+    val outMat = FloatArray(16)
+    Matrix.setIdentityM(modMat, 0)
+    Matrix.translateM(modMat, 0, placement.pivotX, placement.pivotY + shiftY, placement.pivotZ)
+    Matrix.scaleM(modMat, 0, zoomScale, zoomScale, zoomScale)
+    Matrix.rotateM(modMat, 0, cameraPreset.yawDeg, 0f, 1f, 0f)
+    Matrix.translateM(modMat, 0, -placement.pivotX, -placement.pivotY, -placement.pivotZ)
+    Matrix.multiplyMM(outMat, 0, modMat, 0, placement.transform, 0)
+    tm.setTransform(rootInst, outMat)
+}
+
 private fun applyFilamentLighting(viewer: ModelViewer, mode: StudioLightingMode) {
     val engine = viewer.engine
     val scene = viewer.scene
 
-    val (bgR, bgG, bgB, sunR, sunG, sunB, sunLux, dirX, dirY, dirZ, ambLux, ambR, ambG, ambB) = when (mode) {
+    // Filament Skybox expects linear RGB (convert softly from sRGB tones for warm, rich backdrops)
+    val spec = when (mode) {
         StudioLightingMode.STUDIO -> LightingSpec(
-            0.91f, 0.89f, 0.86f,
-            1.00f, 0.97f, 0.93f, 88_000f,
-            -0.35f, -0.72f, -0.60f,
-            32_000f, 0.92f, 0.91f, 0.90f
+            0.76f, 0.73f, 0.68f,
+            1.00f, 0.97f, 0.93f, 92_000f,
+            -0.30f, -0.58f, -0.75f,
+            34_000f, 0.95f, 0.94f, 0.92f
         )
         StudioLightingMode.MORNING -> LightingSpec(
-            0.80f, 0.88f, 0.96f,
-            1.00f, 0.98f, 0.92f, 98_000f,
-            -0.55f, -0.68f, -0.48f,
-            36_000f, 0.86f, 0.92f, 1.00f
+            0.60f, 0.74f, 0.88f,
+            1.00f, 0.98f, 0.92f, 102_000f,
+            -0.50f, -0.60f, -0.62f,
+            38_000f, 0.86f, 0.92f, 1.00f
         )
         StudioLightingMode.GOLDEN -> LightingSpec(
-            0.93f, 0.79f, 0.65f,
-            1.00f, 0.74f, 0.50f, 82_000f,
-            0.62f, -0.42f, -0.66f,
-            26_000f, 0.98f, 0.80f, 0.64f
+            0.82f, 0.56f, 0.36f,
+            1.00f, 0.74f, 0.50f, 88_000f,
+            0.55f, -0.40f, -0.73f,
+            28_000f, 0.98f, 0.80f, 0.64f
         )
         StudioLightingMode.NIGHT -> LightingSpec(
-            0.10f, 0.13f, 0.21f,
-            0.62f, 0.72f, 0.96f, 38_000f,
-            -0.28f, -0.74f, -0.60f,
-            14_000f, 0.35f, 0.42f, 0.62f
+            0.02f, 0.03f, 0.06f,
+            0.66f, 0.76f, 1.00f, 46_000f,
+            -0.25f, -0.62f, -0.74f,
+            18_000f, 0.38f, 0.45f, 0.66f
         )
     }
 
-    scene.skybox?.let { engine.destroySkybox(it) }
+    scene.skybox?.let { sb ->
+        scene.skybox = null
+        engine.destroySkybox(sb)
+    }
     scene.skybox = Skybox.Builder()
-        .color(bgR, bgG, bgB, 1.0f)
+        .color(spec.bgR, spec.bgG, spec.bgB, 1.0f)
         .build(engine)
 
-    scene.indirectLight?.let { engine.destroyIndirectLight(it) }
+    scene.indirectLight?.let { il ->
+        scene.indirectLight = null
+        engine.destroyIndirectLight(il)
+    }
     scene.indirectLight = IndirectLight.Builder()
-        .irradiance(1, floatArrayOf(ambR, ambG, ambB))
-        .intensity(ambLux)
+        .irradiance(1, floatArrayOf(spec.ambR, spec.ambG, spec.ambB))
+        .intensity(spec.ambLux)
         .build(engine)
 
     val lm = engine.lightManager
     val lightInst = lm.getInstance(viewer.light)
     if (lightInst != 0) {
-        lm.setColor(lightInst, sunR, sunG, sunB)
-        lm.setIntensity(lightInst, sunLux)
-        lm.setDirection(lightInst, dirX, dirY, dirZ)
+        lm.setColor(lightInst, spec.sunR, spec.sunG, spec.sunB)
+        lm.setIntensity(lightInst, spec.sunLux)
+        lm.setDirection(lightInst, spec.dirX, spec.dirY, spec.dirZ)
         lm.setShadowCaster(lightInst, true)
     }
 }

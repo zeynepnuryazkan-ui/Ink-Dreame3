@@ -242,6 +242,9 @@ fun CharacterCreatorScreen(
                 res.onSuccess { entry ->
                     availableGlbModels = GlbCharacterStorage.listAllGlbModels(context)
                     selectedGlbAnimIdx = 0
+                    cameraPreset = StudioCameraPreset.FULL_BODY
+                    cameraZoom = 1.0f
+                    cameraPresetTick++
                     glbStatusMsg = "\"${entry.displayName}\" yüklendi ve Filament PBR ile aktif edildi."
                     updateAppear(appear.copy(glbModelId = entry.id))
                 }.onFailure { err ->
@@ -363,6 +366,22 @@ fun CharacterCreatorScreen(
                                 fontWeight = FontWeight.Bold
                             )
                         }
+                    }
+                } else if (!glbErrorMsg.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = InkNavy.copy(alpha = 0.90f),
+                        border = BorderStroke(1.dp, Terracotta),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 24.dp)
+                    ) {
+                        Text(
+                            text = glbErrorMsg.orEmpty(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ParchmentLight,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
                     }
                 }
             } else {
@@ -690,6 +709,9 @@ fun CharacterCreatorScreen(
                         },
                         onSelectModel = { modelId ->
                             selectedGlbAnimIdx = 0
+                            cameraPreset = StudioCameraPreset.FULL_BODY
+                            cameraZoom = 1.0f
+                            cameraPresetTick++
                             glbErrorMsg = null
                             glbStatusMsg = "Filament PBR modeli değiştirildi."
                             updateAppear(appear.copy(glbModelId = modelId))
