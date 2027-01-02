@@ -23,7 +23,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         InventoryItemEntity::class,
         SavedCharacterEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class InkDreamsDatabase : RoomDatabase() {
@@ -107,6 +107,16 @@ abstract class InkDreamsDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE local_accounts ADD COLUMN recoveryCodeHash TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE local_accounts ADD COLUMN recoveryCodeSalt TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE local_accounts ADD COLUMN securityQuestion TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE local_accounts ADD COLUMN securityAnswerHash TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE local_accounts ADD COLUMN securityAnswerSalt TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): InkDreamsDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -114,7 +124,15 @@ abstract class InkDreamsDatabase : RoomDatabase() {
                     InkDreamsDatabase::class.java,
                     "ink_and_dreams_local.db"
                 )
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                    .addMigrations(
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
+                        MIGRATION_8_9,
+                        MIGRATION_9_10
+                    )
                     .build()
                     .also { INSTANCE = it }
             }

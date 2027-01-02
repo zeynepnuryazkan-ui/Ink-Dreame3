@@ -40,7 +40,12 @@ data class LocalAccountEntity(
     val salt: String,
     val isQuickGuest: Boolean,
     val createdAtMs: Long,
-    val preferredGender: String = "WOMAN"
+    val preferredGender: String = "WOMAN",
+    val recoveryCodeHash: String = "",
+    val recoveryCodeSalt: String = "",
+    val securityQuestion: String = "",
+    val securityAnswerHash: String = "",
+    val securityAnswerSalt: String = ""
 )
 
 @Entity(tableName = "active_session")

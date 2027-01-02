@@ -39,6 +39,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.credentials.CredentialManager
 import com.example.auth.AuthScreen
+import com.example.auth.ManageRecoveryCodeDialog
 import com.example.auth.signOutGoogleAndClearCredentials
 import com.example.data.local.LocalAccountEntity
 import com.example.data.local.LocalInkDreamsRepository
@@ -217,14 +218,37 @@ private fun AuthenticatedGameHost(
         }
 
         is ProfileUiState.Ready -> {
+            var localAccount by remember(currentUserId) { mutableStateOf<LocalAccountEntity?>(null) }
+            var showManageRecoveryDialog by remember(currentUserId) { mutableStateOf(false) }
+            LaunchedEffect(currentUserId, showManageRecoveryDialog) {
+                localAccount = repository.getAccountSummary(currentUserId)
+            }
+            val currentAcc = localAccount
+            val canManageCode = currentAcc != null && repository.isLocalPasswordAccount(currentAcc)
+
             GameWorldScreen(
                 viewModel = gameViewModel,
                 profile = state.profile,
                 onSignOut = {
                     gameViewModel.prepareForSignOut()
                     onSignOut()
+                },
+                onManageRecoveryCode = if (canManageCode) {
+                    { showManageRecoveryDialog = true }
+                } else {
+                    null
                 }
             )
+
+            if (showManageRecoveryDialog && currentAcc != null) {
+                ManageRecoveryCodeDialog(
+                    userId = currentAcc.userId,
+                    username = currentAcc.username,
+                    hasExistingCode = currentAcc.recoveryCodeHash.isNotBlank(),
+                    repository = repository,
+                    onDismiss = { showManageRecoveryDialog = false }
+                )
+            }
         }
 
         is ProfileUiState.Error -> {

@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.SecretKeyFactory
@@ -135,12 +136,35 @@ class LocalInkDreamsRepository(
         }
     }
 
+    data class RegisteredAccountResult(
+        val userId: String,
+        val recoveryCode: String
+    )
+
     suspend fun registerInGame(
         username: String,
         displayName: String,
         password: String,
-        preferredGender: String = "WOMAN"
-    ): Result<String> {
+        preferredGender: String = "WOMAN",
+        securityQuestion: String = "",
+        securityAnswer: String = ""
+    ): Result<String> = registerInGameWithRecovery(
+        username = username,
+        displayName = displayName,
+        password = password,
+        preferredGender = preferredGender,
+        securityQuestion = securityQuestion,
+        securityAnswer = securityAnswer
+    ).map { it.userId }
+
+    suspend fun registerInGameWithRecovery(
+        username: String,
+        displayName: String,
+        password: String,
+        preferredGender: String = "WOMAN",
+        securityQuestion: String = "",
+        securityAnswer: String = ""
+    ): Result<RegisteredAccountResult> {
         return try {
             ensureWorldSeeded()
             val cleanUser = normalizeUsername(username)
@@ -153,14 +177,33 @@ class LocalInkDreamsRepository(
             if (password.length < 4) {
                 return Result.failure(IllegalArgumentException("Şifre en az 4 karakter olmalıdır."))
             }
+            val cleanQuestion = securityQuestion.trim().take(120)
+            val normalizedAnswer = normalizeSecurityAnswer(securityAnswer)
+            if (cleanQuestion.isNotBlank() && normalizedAnswer.length < 2) {
+                return Result.failure(IllegalArgumentException("Güvenlik sorusu seçtiysen cevabı en az 2 karakter olmalıdır."))
+            }
+            if (cleanQuestion.isBlank() && normalizedAnswer.isNotBlank()) {
+                return Result.failure(IllegalArgumentException("Lütfen bir güvenlik sorusu seç."))
+            }
             val existing = dao.getAccountByUsername(cleanUser)
             if (existing != null) {
                 return Result.failure(IllegalArgumentException("Bu kullanıcı adı zaten alınmış. Giriş sekmesini kullan."))
             }
             val uid = "usr_${UUID.randomUUID().toString().replace("-", "").take(12)}"
             val salt = generateSalt()
-            val passwordHash = withContext(Dispatchers.Default) {
-                hashPassword(password, salt)
+            val recoveryCode = generateRecoveryCode()
+            val recoverySalt = generateSalt()
+            val answerSalt = if (cleanQuestion.isNotBlank()) generateSalt() else ""
+
+            val (passwordHash, recoveryHash, answerHash) = withContext(Dispatchers.Default) {
+                val pHash = hashPassword(password, salt)
+                val rHash = hashPassword(normalizeRecoveryCode(recoveryCode), recoverySalt)
+                val aHash = if (cleanQuestion.isNotBlank()) {
+                    hashPassword(normalizedAnswer, answerSalt)
+                } else {
+                    ""
+                }
+                Triple(pHash, rHash, aHash)
             }
             val account = LocalAccountEntity(
                 userId = uid,
@@ -170,11 +213,247 @@ class LocalInkDreamsRepository(
                 salt = salt,
                 isQuickGuest = false,
                 createdAtMs = System.currentTimeMillis(),
-                preferredGender = preferredGender
+                preferredGender = preferredGender,
+                recoveryCodeHash = recoveryHash,
+                recoveryCodeSalt = recoverySalt,
+                securityQuestion = cleanQuestion,
+                securityAnswerHash = answerHash,
+                securityAnswerSalt = answerSalt
             )
             dao.upsertAccount(account)
             dao.setActiveSession(ActiveSessionEntity(id = 1, activeUserId = uid))
-            Result.success(uid)
+            Result.success(RegisteredAccountResult(userId = uid, recoveryCode = recoveryCode))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getSecurityQuestionForUsername(username: String): Result<String> {
+        return try {
+            ensureWorldSeeded()
+            val cleanUser = normalizeUsername(username)
+            if (cleanUser.length < 3) {
+                return Result.failure(IllegalArgumentException("Kullanıcı adı en az 3 karakter olmalıdır."))
+            }
+            checkLoginLockout(cleanUser)?.let { remainingSec ->
+                return Result.failure(
+                    IllegalStateException("Çok fazla hatalı deneme yapıldı. Lütfen $remainingSec saniye sonra tekrar dene.")
+                )
+            }
+            val account = dao.getAccountByUsername(cleanUser)
+                ?: return Result.failure(IllegalArgumentException("Bu kullanıcı adına ait hesap bulunamadı."))
+            if (isCloudAccount(account)) {
+                return Result.failure(
+                    IllegalStateException("Bu hesap Google ile korunuyor. Şifreni Google hesabı üzerinden veya E-posta sekmesinden sıfırla.")
+                )
+            }
+            if (account.isQuickGuest) {
+                return Result.failure(IllegalStateException("Misafir hesaplarda şifre bulunmaz."))
+            }
+            if (account.securityQuestion.isBlank() || account.securityAnswerHash.isBlank()) {
+                return Result.failure(
+                    IllegalStateException("Bu hesap için güvenlik sorusu tanımlanmamış. Kurtarma kodu yöntemini dene.")
+                )
+            }
+            Result.success(account.securityQuestion)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun resetPasswordWithRecoveryCode(
+        username: String,
+        recoveryCode: String,
+        newPassword: String
+    ): Result<String> {
+        return try {
+            ensureWorldSeeded()
+            val cleanUser = normalizeUsername(username)
+            if (cleanUser.length < 3) {
+                return Result.failure(IllegalArgumentException("Kullanıcı adı en az 3 karakter olmalıdır."))
+            }
+            val cleanCode = normalizeRecoveryCode(recoveryCode)
+            if (cleanCode.length < 6) {
+                return Result.failure(IllegalArgumentException("Lütfen geçerli bir kurtarma kodu gir (örn: INK-XXXX-XX)."))
+            }
+            if (newPassword.length < 4) {
+                return Result.failure(IllegalArgumentException("Yeni şifre en az 4 karakter olmalıdır."))
+            }
+            checkLoginLockout(cleanUser)?.let { remainingSec ->
+                return Result.failure(
+                    IllegalStateException("Çok fazla hatalı deneme yapıldı. Lütfen $remainingSec saniye sonra tekrar dene.")
+                )
+            }
+            val account = dao.getAccountByUsername(cleanUser)
+            if (account == null) {
+                recordFailedAttempt(cleanUser)
+                return Result.failure(IllegalArgumentException("Kullanıcı adı veya kurtarma kodu hatalı."))
+            }
+            if (isCloudAccount(account)) {
+                return Result.failure(
+                    IllegalStateException("Bu hesap Google ile korunuyor. Kurtarma kodu yalnızca yerel yazar hesaplarında geçerlidir.")
+                )
+            }
+            if (account.isQuickGuest) {
+                return Result.failure(IllegalStateException("Misafir hesaplarda şifre bulunmaz."))
+            }
+            if (account.recoveryCodeHash.isBlank() || account.recoveryCodeSalt.isBlank()) {
+                return Result.failure(
+                    IllegalStateException("Bu eski hesapta kurtarma kodu kayıtlı değil. Güvenlik sorusunu veya yeni hesap oluşturmayı dene.")
+                )
+            }
+            val (valid, _) = withContext(Dispatchers.Default) {
+                verifyPassword(cleanCode, account.recoveryCodeSalt, account.recoveryCodeHash)
+            }
+            if (!valid) {
+                recordFailedAttempt(cleanUser)
+                return Result.failure(IllegalArgumentException("Kullanıcı adı veya kurtarma kodu hatalı."))
+            }
+
+            clearFailedAttempts(cleanUser)
+            val newSalt = generateSalt()
+            val rotatedRecoveryCode = generateRecoveryCode()
+            val newRecoverySalt = generateSalt()
+            val (newPasswordHash, newRecoveryHash) = withContext(Dispatchers.Default) {
+                hashPassword(newPassword, newSalt) to hashPassword(
+                    normalizeRecoveryCode(rotatedRecoveryCode),
+                    newRecoverySalt
+                )
+            }
+            dao.upsertAccount(
+                account.copy(
+                    passwordHash = newPasswordHash,
+                    salt = newSalt,
+                    recoveryCodeHash = newRecoveryHash,
+                    recoveryCodeSalt = newRecoverySalt
+                )
+            )
+            Result.success(rotatedRecoveryCode)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun resetPasswordWithSecurityQuestion(
+        username: String,
+        answer: String,
+        newPassword: String
+    ): Result<Unit> {
+        return try {
+            ensureWorldSeeded()
+            val cleanUser = normalizeUsername(username)
+            if (cleanUser.length < 3) {
+                return Result.failure(IllegalArgumentException("Kullanıcı adı en az 3 karakter olmalıdır."))
+            }
+            val cleanAnswer = normalizeSecurityAnswer(answer)
+            if (cleanAnswer.length < 2) {
+                return Result.failure(IllegalArgumentException("Lütfen güvenlik sorusunun cevabını gir."))
+            }
+            if (newPassword.length < 4) {
+                return Result.failure(IllegalArgumentException("Yeni şifre en az 4 karakter olmalıdır."))
+            }
+            checkLoginLockout(cleanUser)?.let { remainingSec ->
+                return Result.failure(
+                    IllegalStateException("Çok fazla hatalı deneme yapıldı. Lütfen $remainingSec saniye sonra tekrar dene.")
+                )
+            }
+            val account = dao.getAccountByUsername(cleanUser)
+            if (account == null) {
+                recordFailedAttempt(cleanUser)
+                return Result.failure(IllegalArgumentException("Kullanıcı adı veya güvenlik cevabı hatalı."))
+            }
+            if (isCloudAccount(account)) {
+                return Result.failure(
+                    IllegalStateException("Bu hesap Google ile korunuyor. Güvenlik sorusu yalnızca yerel yazar hesaplarında geçerlidir.")
+                )
+            }
+            if (account.isQuickGuest) {
+                return Result.failure(IllegalStateException("Misafir hesaplarda şifre bulunmaz."))
+            }
+            if (account.securityQuestion.isBlank() || account.securityAnswerHash.isBlank() || account.securityAnswerSalt.isBlank()) {
+                return Result.failure(
+                    IllegalStateException("Bu hesap için güvenlik sorusu tanımlanmamış.")
+                )
+            }
+            val (valid, _) = withContext(Dispatchers.Default) {
+                verifyPassword(cleanAnswer, account.securityAnswerSalt, account.securityAnswerHash)
+            }
+            if (!valid) {
+                recordFailedAttempt(cleanUser)
+                return Result.failure(IllegalArgumentException("Kullanıcı adı veya güvenlik cevabı hatalı."))
+            }
+
+            clearFailedAttempts(cleanUser)
+            val newSalt = generateSalt()
+            val newPasswordHash = withContext(Dispatchers.Default) {
+                hashPassword(newPassword, newSalt)
+            }
+            dao.upsertAccount(
+                account.copy(
+                    passwordHash = newPasswordHash,
+                    salt = newSalt
+                )
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    fun isLocalPasswordAccount(account: LocalAccountEntity): Boolean =
+        !account.isQuickGuest && !isCloudAccount(account) && account.passwordHash.isNotBlank()
+
+    suspend fun regenerateRecoveryCode(userId: String, currentPassword: String): Result<String> {
+        return try {
+            ensureWorldSeeded()
+            val account = dao.getAccountById(userId)
+                ?: return Result.failure(IllegalArgumentException("Hesap bulunamadı."))
+            if (isCloudAccount(account)) {
+                return Result.failure(
+                    IllegalStateException("Google ile korunan bulut hesapları için kurtarma kodu gerekmez.")
+                )
+            }
+            if (account.isQuickGuest) {
+                return Result.failure(IllegalStateException("Misafir hesaplarda şifre ve kurtarma kodu bulunmaz."))
+            }
+            val cleanUser = normalizeUsername(account.username)
+            checkLoginLockout(cleanUser)?.let { remainingSec ->
+                return Result.failure(
+                    IllegalStateException("Çok fazla hatalı deneme yapıldı. Lütfen $remainingSec saniye sonra tekrar dene.")
+                )
+            }
+            if (currentPassword.isBlank()) {
+                return Result.failure(IllegalArgumentException("Devam etmek için mevcut şifreni gir."))
+            }
+            val (valid, _) = withContext(Dispatchers.Default) {
+                verifyPassword(currentPassword, account.salt, account.passwordHash)
+            }
+            if (!valid) {
+                recordFailedAttempt(cleanUser)
+                return Result.failure(IllegalArgumentException("Mevcut şifre hatalı."))
+            }
+
+            clearFailedAttempts(cleanUser)
+            val freshCode = generateRecoveryCode()
+            val freshSalt = generateSalt()
+            val freshHash = withContext(Dispatchers.Default) {
+                hashPassword(normalizeRecoveryCode(freshCode), freshSalt)
+            }
+            dao.upsertAccount(
+                account.copy(
+                    recoveryCodeHash = freshHash,
+                    recoveryCodeSalt = freshSalt
+                )
+            )
+            Result.success(freshCode)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1476,7 +1755,21 @@ class LocalInkDreamsRepository(
     }
 
     private fun normalizeUsername(raw: String): String =
-        raw.trim().lowercase().replace(Regex("\\s+"), "_")
+        raw.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), "_")
+
+    private fun normalizeRecoveryCode(raw: String): String =
+        raw.trim().uppercase(Locale.ROOT).replace("-", "").replace(" ", "")
+
+    private fun normalizeSecurityAnswer(raw: String): String =
+        raw.trim().lowercase(Locale.forLanguageTag("tr-TR")).replace(Regex("\\s+"), " ")
+
+    private fun generateRecoveryCode(): String {
+        val random = SecureRandom()
+        val chars = RECOVERY_CODE_CHARS
+        val part1 = buildString(4) { repeat(4) { append(chars[random.nextInt(chars.length)]) } }
+        val part2 = buildString(2) { repeat(2) { append(chars[random.nextInt(chars.length)]) } }
+        return "INK-$part1-$part2"
+    }
 
     private fun generateSalt(): String {
         val bytes = ByteArray(16)
@@ -1543,5 +1836,14 @@ class LocalInkDreamsRepository(
         private const val PBKDF2_ITERATIONS = 120_000
         private const val MAX_FAILED_LOGIN_ATTEMPTS = 5
         private const val LOGIN_LOCKOUT_MS = 30_000L
+        private const val RECOVERY_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+        val SECURITY_QUESTIONS: List<String> = listOf(
+            "İlk okulunun adı nedir?",
+            "En sevdiğin kitap karakteri kimdir?",
+            "Çocukluğunda yaşadığın semt veya şehir?",
+            "İlk evcil hayvanının adı nedir?",
+            "En sevdiğin kahve veya çay mekânı?"
+        )
     }
 }

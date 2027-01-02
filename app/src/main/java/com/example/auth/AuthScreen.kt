@@ -35,6 +35,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -50,6 +51,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -64,6 +67,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -135,13 +139,10 @@ private tailrec fun Context?.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-private fun resolveWebClientId(context: Context): String? {
-    val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
-    if (resId == 0) return null
-    return runCatching { context.getString(resId) }
+private fun resolveWebClientId(context: Context): String? =
+    runCatching { context.getString(R.string.default_web_client_id) }
         .getOrNull()
         ?.takeIf { it.isNotBlank() }
-}
 
 fun onGoogleSignInClicked(
     context: Context,
@@ -251,6 +252,9 @@ fun AuthScreen(
     var registerPassword by remember { mutableStateOf("") }
     var registerPasswordVisible by remember { mutableStateOf(false) }
     var registerGender by remember { mutableStateOf(GenderIdentity.WOMAN) }
+    var registerSecurityQuestion by remember { mutableStateOf(LocalInkDreamsRepository.SECURITY_QUESTIONS.first()) }
+    var registerSecurityAnswer by remember { mutableStateOf("") }
+    var registerQuestionMenuExpanded by remember { mutableStateOf(false) }
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -259,6 +263,13 @@ fun AuthScreen(
     var unlockPassword by remember { mutableStateOf("") }
     var unlockPasswordVisible by remember { mutableStateOf(false) }
     var unlockError by remember { mutableStateOf<String?>(null) }
+
+    // Forgot Password & One-Time Recovery Code Dialog State
+    var showForgotPasswordDialog by remember { mutableStateOf(false) }
+    var forgotInitialUsername by remember { mutableStateOf("") }
+    var pendingRecoveryCode by remember { mutableStateOf<String?>(null) }
+    var pendingRegisteredUserId by remember { mutableStateOf<String?>(null) }
+    var pendingRegisteredUsername by remember { mutableStateOf("") }
 
     val previewPainter = if (LocalInspectionMode.current) {
         painterResource(R.drawable.img_moda_auth_hero_1798635457269)
@@ -296,19 +307,29 @@ fun AuthScreen(
             errorMessage = "Şifre en az 4 karakter olmalıdır."
             return
         }
+        val useQuestion = registerSecurityQuestion.isNotBlank() && registerSecurityAnswer.isNotBlank()
+        if (registerSecurityQuestion.isNotBlank() && registerSecurityAnswer.isNotBlank() && registerSecurityAnswer.trim().length < 2) {
+            errorMessage = "Güvenlik sorusu cevabı en az 2 karakter olmalıdır."
+            return
+        }
         errorMessage = null
         isLoading = true
         scope.launch {
-            val res = repository.registerInGame(
+            val res = repository.registerInGameWithRecovery(
                 username = registerUsername.trim(),
                 displayName = registerDisplayName.trim(),
                 password = registerPassword,
-                preferredGender = registerGender.name
+                preferredGender = registerGender.name,
+                securityQuestion = if (useQuestion) registerSecurityQuestion else "",
+                securityAnswer = if (useQuestion) registerSecurityAnswer else ""
             )
             isLoading = false
-            res.onSuccess { uid ->
+            res.onSuccess { created ->
                 registerPassword = ""
-                onAuthSuccess(uid)
+                registerSecurityAnswer = ""
+                pendingRegisteredUserId = created.userId
+                pendingRegisteredUsername = registerUsername.trim()
+                pendingRecoveryCode = created.recoveryCode
             }.onFailure { err ->
                 errorMessage = err.localizedMessage ?: "Kayıt oluşturulamadı."
             }
@@ -602,6 +623,28 @@ fun AuthScreen(
                                     .testTag("in_game_password_input")
                             )
 
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                TextButton(
+                                    onClick = {
+                                        forgotInitialUsername = loginUsername.trim()
+                                        errorMessage = null
+                                        infoMessage = null
+                                        showForgotPasswordDialog = true
+                                    },
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .height(48.dp)
+                                        .testTag("forgot_password_button")
+                                ) {
+                                    Text(
+                                        text = "Şifremi Unuttum? (Kod ile)",
+                                        color = BrassGold,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+
                             Button(
                                 onClick = {
                                     focusManager.clearFocus()
@@ -749,6 +792,72 @@ fun AuthScreen(
                                         )
                                     }
                                 }
+                            }
+
+                            // Optional Security Question for offline password recovery
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "Güvenlik Sorusu (Şifre kurtarma için, isteğe bağlı)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = BrassGold,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedButton(
+                                        onClick = { registerQuestionMenuExpanded = true },
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.50f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = InkNavyDeep.copy(alpha = 0.55f),
+                                            contentColor = ParchmentLight
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("register_security_question_picker")
+                                    ) {
+                                        Text(
+                                            text = registerSecurityQuestion.ifBlank { "Soru seç..." },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                            textAlign = TextAlign.Start,
+                                            fontSize = 12.5.sp
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.ArrowDropDown,
+                                            contentDescription = "Güvenlik sorusu seç",
+                                            tint = BrassGold
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = registerQuestionMenuExpanded,
+                                        onDismissRequest = { registerQuestionMenuExpanded = false },
+                                        modifier = Modifier.background(InkNavyDeep)
+                                    ) {
+                                        LocalInkDreamsRepository.SECURITY_QUESTIONS.forEach { question ->
+                                            DropdownMenuItem(
+                                                text = { Text(question, color = ParchmentLight, fontSize = 13.sp) },
+                                                onClick = {
+                                                    registerSecurityQuestion = question
+                                                    registerQuestionMenuExpanded = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = registerSecurityAnswer,
+                                    onValueChange = { registerSecurityAnswer = it },
+                                    label = { Text("Güvenlik Cevabı (Boş bırakırsan yalnızca kurtarma kodu kullanılır)") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    colors = authTextFieldColors(),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("in_game_register_security_answer_input")
+                                )
                             }
 
                             Button(
@@ -946,6 +1055,26 @@ fun AuthScreen(
                                 .fillMaxWidth()
                                 .testTag("unlock_saved_account_password_input")
                         )
+                        TextButton(
+                            onClick = {
+                                forgotInitialUsername = acc.username
+                                pendingUnlockAccount = null
+                                unlockPassword = ""
+                                unlockError = null
+                                showForgotPasswordDialog = true
+                            },
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .height(48.dp)
+                                .testTag("unlock_forgot_password_button")
+                        ) {
+                            Text(
+                                text = "Şifremi Unuttum? (Kod ile)",
+                                color = BrassGold,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp
+                            )
+                        }
                     }
                 },
                 dismissButton = {
@@ -992,6 +1121,38 @@ fun AuthScreen(
                     ) {
                         Text(if (isLoading) "Doğrulanıyor..." else "Kilidi Aç", fontWeight = FontWeight.Bold)
                     }
+                }
+            )
+        }
+
+        if (showForgotPasswordDialog) {
+            ForgotPasswordDialog(
+                initialUsername = forgotInitialUsername,
+                repository = repository,
+                onDismiss = { showForgotPasswordDialog = false },
+                onPasswordResetSuccess = { resetUser, msg ->
+                    showForgotPasswordDialog = false
+                    selectedTab = 0
+                    if (resetUser.isNotBlank()) {
+                        loginUsername = resetUser
+                    }
+                    loginPassword = ""
+                    errorMessage = null
+                    infoMessage = msg
+                }
+            )
+        }
+
+        if (pendingRecoveryCode != null && pendingRegisteredUserId != null) {
+            RecoveryCodeNoticeDialog(
+                recoveryCode = pendingRecoveryCode!!,
+                username = pendingRegisteredUsername,
+                isRotation = false,
+                onDismiss = {
+                    val uid = pendingRegisteredUserId!!
+                    pendingRecoveryCode = null
+                    pendingRegisteredUserId = null
+                    onAuthSuccess(uid)
                 }
             )
         }
@@ -1174,7 +1335,7 @@ private fun OptionalGoogleBackupRow(
 }
 
 @Composable
-private fun authTextFieldColors() = OutlinedTextFieldDefaults.colors(
+internal fun authTextFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = ParchmentLight,
     unfocusedTextColor = ParchmentLight,
     focusedBorderColor = BrassGold,

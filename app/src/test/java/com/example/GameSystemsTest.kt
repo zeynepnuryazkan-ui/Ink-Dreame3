@@ -1201,7 +1201,170 @@ class GameSystemsTest {
             }
         }
     }
+
+    @Test
+    fun `registerInGameWithRecovery generates hashed code, resets password, and rotates code`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, InkDreamsDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = LocalInkDreamsRepository(db.dao())
+            val reg = repo.registerInGameWithRecovery(
+                username = "kurtarma_yazar",
+                displayName = "Deniz",
+                password = "initialPassword1"
+            )
+            assertTrue(reg.isSuccess)
+            val created = reg.getOrThrow()
+            assertTrue(created.recoveryCode.startsWith("INK-"))
+
+            // Stored recovery code must be PBKDF2-hashed, never plaintext
+            val stored = repo.getAccountSummary(created.userId)!!
+            assertTrue(stored.recoveryCodeHash.startsWith("pbkdf2_"))
+            assertFalse(stored.recoveryCodeHash.contains(created.recoveryCode))
+            assertTrue(stored.recoveryCodeSalt.isNotBlank())
+
+            // Reset using lowercase code without hyphens should succeed and return a rotated code
+            val relaxedCode = created.recoveryCode.lowercase().replace("-", "")
+            val reset1 = repo.resetPasswordWithRecoveryCode("kurtarma_yazar", relaxedCode, "newPassword2")
+            assertTrue(reset1.isSuccess)
+            val rotatedCode = reset1.getOrThrow()
+            assertTrue(rotatedCode.startsWith("INK-"))
+            assertFalse("Recovery code must rotate on use", rotatedCode == created.recoveryCode)
+
+            // Old password fails, new password succeeds
+            assertTrue(repo.loginInGame("kurtarma_yazar", "initialPassword1").isFailure)
+            assertTrue(repo.loginInGame("kurtarma_yazar", "newPassword2").isSuccess)
+
+            // Old recovery code is invalidated; rotated code works
+            assertTrue(repo.resetPasswordWithRecoveryCode("kurtarma_yazar", created.recoveryCode, "badTry3").isFailure)
+            assertTrue(repo.resetPasswordWithRecoveryCode("kurtarma_yazar", rotatedCode, "finalPassword3").isSuccess)
+            assertTrue(repo.loginInGame("kurtarma_yazar", "finalPassword3").isSuccess)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `security question reset normalizes Turkish case and rejects wrong answers`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, InkDreamsDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = LocalInkDreamsRepository(db.dao())
+            val question = LocalInkDreamsRepository.SECURITY_QUESTIONS.first()
+            val reg = repo.registerInGameWithRecovery(
+                username = "soru_test",
+                displayName = "Merve",
+                password = "passBefore1",
+                securityQuestion = question,
+                securityAnswer = "İstanbul İmam Hatip"
+            )
+            assertTrue(reg.isSuccess)
+            val uid = reg.getOrThrow().userId
+
+            // Stored answer must be PBKDF2-hashed
+            val stored = repo.getAccountSummary(uid)!!
+            assertEquals(question, stored.securityQuestion)
+            assertTrue(stored.securityAnswerHash.startsWith("pbkdf2_"))
+            assertFalse(stored.securityAnswerHash.contains("İstanbul"))
+
+            // Fetch question returns saved question
+            assertEquals(question, repo.getSecurityQuestionForUsername("soru_test").getOrThrow())
+
+            // Wrong answer must fail and preserve original password
+            assertTrue(repo.resetPasswordWithSecurityQuestion("soru_test", "Yanlis Cevap", "hacked123").isFailure)
+            assertTrue(repo.loginInGame("soru_test", "passBefore1").isSuccess)
+
+            // Turkish lowercase/uppercase + extra spaces should match
+            val resetOk = repo.resetPasswordWithSecurityQuestion("soru_test", "  istanbul   imam hatip  ", "passAfter2")
+            assertTrue(resetOk.isSuccess)
+            assertTrue(repo.loginInGame("soru_test", "passBefore1").isFailure)
+            assertTrue(repo.loginInGame("soru_test", "passAfter2").isSuccess)
+
+            // Account registered without security question fails cleanly
+            assertTrue(repo.registerInGame("sorusuz_user", "Ali", "pass1234").isSuccess)
+            assertTrue(repo.getSecurityQuestionForUsername("sorusuz_user").isFailure)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `forgot password rejects cloud accounts and enforces lockout after repeated failures`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, InkDreamsDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = LocalInkDreamsRepository(db.dao())
+            // Cloud account isolation
+            val cloudRes = repo.activateCloudAccount("firebaseUid999", "Bulut Yazar")
+            assertTrue(cloudRes.isSuccess)
+            val cloudUsername = "cloud_firebase"
+            assertTrue(repo.getSecurityQuestionForUsername(cloudUsername).isFailure)
+            assertTrue(repo.resetPasswordWithRecoveryCode(cloudUsername, "INK-AAAA-AA", "newPass1").isFailure)
+            assertTrue(repo.resetPasswordWithSecurityQuestion(cloudUsername, "cevap", "newPass1").isFailure)
+
+            // Lockout after 5 wrong recovery code attempts
+            val reg = repo.registerInGameWithRecovery(
+                username = "kilit_test",
+                displayName = "Kerem",
+                password = "safePassword1"
+            ).getOrThrow()
+            repeat(5) {
+                assertTrue(repo.resetPasswordWithRecoveryCode("kilit_test", "INK-ZZZZ-99", "tryPass1").isFailure)
+            }
+            // Even the real code must be rejected while locked out
+            val lockedAttempt = repo.resetPasswordWithRecoveryCode("kilit_test", reg.recoveryCode, "newSafe2")
+            assertTrue(lockedAttempt.isFailure)
+            assertTrue(lockedAttempt.exceptionOrNull()?.localizedMessage?.contains("saniye") == true)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `regenerateRecoveryCode requires password, supports legacy accounts, and invalidates old code`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, InkDreamsDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = LocalInkDreamsRepository(db.dao())
+            val reg = repo.registerInGameWithRecovery(
+                username = "eski_yazar",
+                displayName = "Selin",
+                password = "currentPass1"
+            ).getOrThrow()
+
+            // Wrong password must fail and keep previous code valid
+            assertTrue(repo.regenerateRecoveryCode(reg.userId, "wrongPass").isFailure)
+
+            // Correct password produces a new code and invalidates the old one
+            val freshRes = repo.regenerateRecoveryCode(reg.userId, "currentPass1")
+            assertTrue(freshRes.isSuccess)
+            val freshCode = freshRes.getOrThrow()
+            assertTrue(freshCode.startsWith("INK-"))
+            assertFalse(freshCode == reg.recoveryCode)
+
+            assertTrue(repo.resetPasswordWithRecoveryCode("eski_yazar", reg.recoveryCode, "nextPass2").isFailure)
+            assertTrue(repo.resetPasswordWithRecoveryCode("eski_yazar", freshCode, "nextPass2").isSuccess)
+            assertTrue(repo.loginInGame("eski_yazar", "nextPass2").isSuccess)
+
+            // Guest and cloud accounts are excluded
+            val guestUid = repo.quickStartGuest().getOrThrow()
+            assertFalse(repo.isLocalPasswordAccount(repo.getAccountSummary(guestUid)!!))
+            assertTrue(repo.regenerateRecoveryCode(guestUid, "anyPass").isFailure)
+
+            val cloudUid = repo.activateCloudAccount("cloudUid777", "Bulut").getOrThrow()
+            assertFalse(repo.isLocalPasswordAccount(repo.getAccountSummary(cloudUid)!!))
+            assertTrue(repo.regenerateRecoveryCode(cloudUid, "anyPass").isFailure)
+        } finally {
+            db.close()
+        }
+    }
 }
-
-
 

@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Kitchen
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LocalCafe
@@ -174,7 +175,8 @@ import kotlin.math.roundToInt
 fun GameWorldScreen(
     viewModel: GameViewModel,
     profile: PlayerProfile,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onManageRecoveryCode: (() -> Unit)? = null
 ) {
     val playerX by viewModel.playerX.collectAsStateWithLifecycle()
     val playerZ by viewModel.playerZ.collectAsStateWithLifecycle()
@@ -644,6 +646,26 @@ fun GameWorldScreen(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Ev İnşası · 360° Döndür", style = MaterialTheme.typography.labelMedium, color = ParchmentLight)
                                 }
+                            }
+                        }
+                    }
+
+                    if (onManageRecoveryCode != null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = InkNavyDeep.copy(alpha = 0.82f),
+                            border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.55f))
+                        ) {
+                            IconButton(
+                                onClick = onManageRecoveryCode,
+                                modifier = Modifier.testTag("manage_recovery_code_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Key,
+                                    contentDescription = "Kurtarma Kodu Oluştur veya Yenile",
+                                    tint = BrassGold,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
