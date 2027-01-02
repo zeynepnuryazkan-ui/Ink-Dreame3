@@ -80,11 +80,12 @@ internal class SimHeadAndHairRenderer(
             JawShape.DIAMOND -> 0.96f
             JawShape.OVAL -> 1.0f
         }
-        val craniumW = (if (isMasc) 0.162f else 0.154f) * faceR * (0.94f + 0.06f * cheekProm)
-        val craniumH = if (isMasc) 0.232f else 0.225f
-        val craniumD = 0.184f
+        // Realistic adult human head proportions (W:H:D ≈ 0.72 : 1.00 : 0.89)
+        val craniumW = (if (isMasc) 0.184f else 0.174f) * faceR * (0.95f + 0.05f * cheekProm)
+        val craniumH = if (isMasc) 0.224f else 0.218f
+        val craniumD = if (isMasc) 0.204f else 0.198f
 
-        // Sculpted main head mesh with subsurface skin wrap lighting
+        // Sculpted main head mesh with soft matte skin shading (no plastic glare)
         val headWidthMod = when (jawShape) {
             JawShape.HEART -> 0.96f
             JawShape.SQUARE -> 1.04f
@@ -94,7 +95,7 @@ internal class SimHeadAndHairRenderer(
         }
         copyMat(partMat, headMat)
         Matrix.scaleM(partMat, 0, craniumW * headWidthMod, craniumH, craniumD)
-        shader.drawMesh(meshes.sculptedHead, vpMatrix, partMat, skin, specular = 0.14f, skinSubsurface = 0.34f, rimStrength = 0.16f)
+        shader.drawMesh(meshes.sculptedHead, vpMatrix, partMat, skin, specular = 0.06f, skinSubsurface = 0.36f, rimStrength = 0.10f)
 
         // Add subtle squared mandible contour only when SQUARE jaw is selected
         if (jawShape == JawShape.SQUARE) {
@@ -131,12 +132,12 @@ internal class SimHeadAndHairRenderer(
             skinShadow = skinShadow
         )
 
-        // Expressive Realistic Eyes & Eyebrows (properly recessed inside head contour)
+        // Expressive Realistic Eyes & Eyebrows placed cleanly on the actual orbital surface
         val blinkCycle = (timeSec + appearance.hairStyle.hashCode() * 0.17f) % 4.2f
         val isBlinking = isSleeping || (blinkCycle > 4.04f)
-        val eyeX = 0.031f * faceR
-        val eyeY = 0.013f
-        val eyeZ = 0.072f
+        val eyeX = 0.0315f * faceR
+        val eyeY = 0.004f
+        val eyeZ = 0.0835f
         drawEyesAndBrows(
             vpMatrix = vpMatrix,
             headMat = headMat,
@@ -232,36 +233,36 @@ internal class SimHeadAndHairRenderer(
             else -> 0f
         }
         if (blushStrength > 0f) {
-            val blushCol = blendRgba(skin, roseTint, blushStrength)
+            val blushCol = blendRgba(skin, roseTint, blushStrength * 0.72f)
             for (side in floatArrayOf(-1f, 1f)) {
                 copyMat(partMat, headMat)
-                Matrix.translateM(partMat, 0, side * 0.041f * faceR, -0.015f, 0.062f)
-                Matrix.scaleM(partMat, 0, 0.028f, 0.015f, 0.012f)
-                shader.drawMesh(meshes.sphere, vpMatrix, partMat, blushCol, specular = 0.06f, skinSubsurface = 0.28f)
+                Matrix.translateM(partMat, 0, side * 0.042f * faceR, -0.020f, 0.079f)
+                Matrix.scaleM(partMat, 0, 0.034f, 0.019f, 0.010f)
+                shader.drawMesh(meshes.sphere, vpMatrix, partMat, blushCol, specular = 0.02f, skinSubsurface = 0.28f)
             }
         }
         if (detail == SkinDetail.FRECKLES) {
-            val freckleCol = GlMath.shadeRgba(skin, 0.70f)
+            val freckleCol = GlMath.shadeRgba(skin, 0.72f)
             val spots = arrayOf(
-                floatArrayOf(-0.017f, -0.010f, 0.081f),
-                floatArrayOf(0.018f, -0.009f, 0.081f),
-                floatArrayOf(-0.030f, -0.015f, 0.073f),
-                floatArrayOf(0.029f, -0.016f, 0.073f),
-                floatArrayOf(-0.007f, -0.007f, 0.085f),
-                floatArrayOf(0.008f, -0.006f, 0.085f)
+                floatArrayOf(-0.018f, -0.016f, 0.095f),
+                floatArrayOf(0.019f, -0.015f, 0.095f),
+                floatArrayOf(-0.032f, -0.021f, 0.088f),
+                floatArrayOf(0.031f, -0.022f, 0.088f),
+                floatArrayOf(-0.008f, -0.012f, 0.099f),
+                floatArrayOf(0.009f, -0.011f, 0.099f)
             )
             for (sp in spots) {
                 copyMat(partMat, headMat)
                 Matrix.translateM(partMat, 0, sp[0] * faceR, sp[1], sp[2])
-                Matrix.scaleM(partMat, 0, 0.0038f, 0.0032f, 0.0032f)
-                shader.drawMesh(meshes.sphere, vpMatrix, partMat, freckleCol, specular = 0.02f)
+                Matrix.scaleM(partMat, 0, 0.0036f, 0.0030f, 0.0028f)
+                shader.drawMesh(meshes.sphere, vpMatrix, partMat, freckleCol, specular = 0.01f)
             }
         } else if (detail == SkinDetail.BEAUTY_MARK) {
             val markCol = floatArrayOf(0.24f, 0.14f, 0.12f, 1f)
             copyMat(partMat, headMat)
-            Matrix.translateM(partMat, 0, 0.032f * faceR, -0.027f, 0.071f)
-            Matrix.scaleM(partMat, 0, 0.0044f, 0.0044f, 0.0036f)
-            shader.drawMesh(meshes.sphere, vpMatrix, partMat, markCol, specular = 0.04f)
+            Matrix.translateM(partMat, 0, 0.034f * faceR, -0.032f, 0.086f)
+            Matrix.scaleM(partMat, 0, 0.0040f, 0.0040f, 0.0032f)
+            shader.drawMesh(meshes.sphere, vpMatrix, partMat, markCol, specular = 0.02f)
         }
     }
 
@@ -276,10 +277,10 @@ internal class SimHeadAndHairRenderer(
         val earCol = blendRgba(skin, skinShadow, 0.45f)
         for (side in floatArrayOf(-1f, 1f)) {
             copyMat(partMat, headMat)
-            Matrix.translateM(partMat, 0, side * (craniumW * 0.43f), -0.004f, -0.008f)
-            Matrix.rotateM(partMat, 0, side * 14f, 0f, 1f, 0f)
-            Matrix.scaleM(partMat, 0, 0.017f, 0.042f, 0.021f)
-            shader.drawMesh(meshes.sphere, vpMatrix, partMat, earCol, specular = 0.10f, skinSubsurface = 0.30f)
+            Matrix.translateM(partMat, 0, side * (craniumW * 0.44f), -0.002f, -0.008f)
+            Matrix.rotateM(partMat, 0, side * 12f, 0f, 1f, 0f)
+            Matrix.scaleM(partMat, 0, 0.018f, 0.044f, 0.022f)
+            shader.drawMesh(meshes.sphere, vpMatrix, partMat, earCol, specular = 0.06f, skinSubsurface = 0.30f)
 
             when (earringStyle) {
                 EarringStyle.HOOPS -> {
@@ -325,29 +326,29 @@ internal class SimHeadAndHairRenderer(
             NoseShape.AQUILINE -> -8f
             else -> -13f
         }
-        val tipLiftY = if (noseShape == NoseShape.BUTTON) -0.013f else -0.016f
-        val tipProjZ = (if (noseShape == NoseShape.AQUILINE) 0.092f else 0.088f) * (0.94f + 0.06f * noseSize)
+        val tipLiftY = if (noseShape == NoseShape.BUTTON) -0.021f else -0.024f
+        val tipProjZ = (if (noseShape == NoseShape.AQUILINE) 0.109f else 0.105f) * (0.94f + 0.06f * noseSize)
 
-        // Nasal bridge (tucked closer into face plane so it merges softly with cheeks)
+        // Nasal bridge sitting flush on midface plane
         copyMat(partMat, headMat)
-        Matrix.translateM(partMat, 0, 0f, -0.003f, 0.079f)
+        Matrix.translateM(partMat, 0, 0f, -0.010f, 0.097f)
         Matrix.rotateM(partMat, 0, bridgeTilt, 1f, 0f, 0f)
-        Matrix.scaleM(partMat, 0, bridgeW * 0.92f, 0.042f * noseSize, 0.020f * noseSize)
-        shader.drawMesh(meshes.capsule, vpMatrix, partMat, skinShadow, specular = 0.10f, skinSubsurface = 0.30f)
+        Matrix.scaleM(partMat, 0, bridgeW * 1.0f, 0.044f * noseSize, 0.022f * noseSize)
+        shader.drawMesh(meshes.capsule, vpMatrix, partMat, skinShadow, specular = 0.06f, skinSubsurface = 0.34f)
 
         // Nasal tip
         copyMat(partMat, headMat)
         Matrix.translateM(partMat, 0, 0f, tipLiftY, tipProjZ)
-        Matrix.scaleM(partMat, 0, tipW * 0.92f, 0.015f * noseSize, 0.016f * noseSize)
-        shader.drawMesh(meshes.sphere, vpMatrix, partMat, skin, specular = 0.16f, skinSubsurface = 0.32f)
+        Matrix.scaleM(partMat, 0, tipW * 1.0f, 0.016f * noseSize, 0.018f * noseSize)
+        shader.drawMesh(meshes.sphere, vpMatrix, partMat, skin, specular = 0.08f, skinSubsurface = 0.34f)
 
         // Alar wings (subtle realistic nostrils width)
-        val alaSpread = if (noseShape == NoseShape.WIDE) 0.010f else 0.0078f
+        val alaSpread = if (noseShape == NoseShape.WIDE) 0.0105f else 0.0085f
         for (side in floatArrayOf(-1f, 1f)) {
             copyMat(partMat, headMat)
-            Matrix.translateM(partMat, 0, side * alaSpread * noseSize, -0.019f, tipProjZ - 0.005f)
-            Matrix.scaleM(partMat, 0, 0.010f * noseSize, 0.0095f, 0.010f)
-            shader.drawMesh(meshes.sphere, vpMatrix, partMat, skinShadow, specular = 0.10f, skinSubsurface = 0.26f)
+            Matrix.translateM(partMat, 0, side * alaSpread * noseSize, -0.027f, tipProjZ - 0.006f)
+            Matrix.scaleM(partMat, 0, 0.011f * noseSize, 0.010f, 0.011f)
+            shader.drawMesh(meshes.sphere, vpMatrix, partMat, skinShadow, specular = 0.06f, skinSubsurface = 0.28f)
         }
     }
 
@@ -483,16 +484,16 @@ internal class SimHeadAndHairRenderer(
                 EyebrowShape.STRAIGHT -> -3f
             }
             copyMat(partMat, headMat)
-            Matrix.translateM(partMat, 0, side * (eyeX - 0.004f), eyeY + browBaseY, eyeZ + 0.0035f)
+            Matrix.translateM(partMat, 0, side * (eyeX - 0.004f), eyeY + browBaseY, eyeZ + 0.0095f)
             Matrix.rotateM(partMat, 0, side * (browMoodAngle + if (eyebrowShape == EyebrowShape.ARCHED) 9f else 4f), 0f, 0f, 1f)
-            Matrix.scaleM(partMat, 0, 0.020f, browThick, 0.0065f)
-            shader.drawMesh(meshes.capsule, vpMatrix, partMat, browColor, specular = 0.05f)
+            Matrix.scaleM(partMat, 0, 0.021f, browThick, 0.0065f)
+            shader.drawMesh(meshes.capsule, vpMatrix, partMat, browColor, specular = 0.04f)
 
             copyMat(partMat, headMat)
-            Matrix.translateM(partMat, 0, side * (eyeX + 0.010f), eyeY + browBaseY + browArchLift, eyeZ + 0.0015f)
+            Matrix.translateM(partMat, 0, side * (eyeX + 0.012f), eyeY + browBaseY + browArchLift, eyeZ + 0.0060f)
             Matrix.rotateM(partMat, 0, side * (browTailAngle + browMoodAngle * 0.4f), 0f, 0f, 1f)
-            Matrix.scaleM(partMat, 0, 0.017f, browThick * 0.72f, 0.006f)
-            shader.drawMesh(meshes.capsule, vpMatrix, partMat, browColor, specular = 0.05f)
+            Matrix.scaleM(partMat, 0, 0.018f, browThick * 0.72f, 0.006f)
+            shader.drawMesh(meshes.capsule, vpMatrix, partMat, browColor, specular = 0.04f)
         }
     }
 
@@ -534,8 +535,8 @@ internal class SimHeadAndHairRenderer(
             expressionPreview == StudioExpressionPreview.SURPRISED -> 0.011f
             else -> 0f
         }
-        val mouthY = -0.048f
-        val mouthZ = 0.075f
+        val mouthY = -0.054f
+        val mouthZ = 0.086f
 
         if (mouthOpen > 0.004f) {
             copyMat(partMat, headMat)
@@ -601,8 +602,8 @@ internal class SimHeadAndHairRenderer(
         if (piercing == PiercingStyle.EYEBROW_SEPTUM_LIP) {
             for (dy in floatArrayOf(0.0035f, -0.0035f)) {
                 copyMat(partMat, headMat)
-                Matrix.translateM(partMat, 0, (eyeX + 0.016f), eyeY + 0.028f + dy, eyeZ + 0.005f)
-                Matrix.scaleM(partMat, 0, 0.0042f, 0.0042f, 0.0042f)
+                Matrix.translateM(partMat, 0, (eyeX + 0.016f), eyeY + 0.027f + dy, eyeZ + 0.009f)
+                Matrix.scaleM(partMat, 0, 0.0040f, 0.0040f, 0.0040f)
                 shader.drawMesh(meshes.sphere, vpMatrix, partMat, silverCol, specular = 0.96f, emission = 0.20f)
             }
         }
@@ -610,7 +611,7 @@ internal class SimHeadAndHairRenderer(
         // Septum ring at base of nose (rotated upright facing forward)
         if (piercing == PiercingStyle.EYEBROW_SEPTUM_LIP || piercing == PiercingStyle.SEPTUM) {
             copyMat(partMat, headMat)
-            Matrix.translateM(partMat, 0, 0f, -0.023f, 0.088f * (0.94f + 0.06f * noseSize))
+            Matrix.translateM(partMat, 0, 0f, -0.031f, 0.104f * (0.94f + 0.06f * noseSize))
             Matrix.rotateM(partMat, 0, 90f, 1f, 0f, 0f)
             Matrix.scaleM(partMat, 0, 0.010f, 0.006f, 0.010f)
             shader.drawMesh(meshes.ring, vpMatrix, partMat, silverCol, specular = 0.95f)
@@ -619,7 +620,7 @@ internal class SimHeadAndHairRenderer(
         // Lower central lip ring
         if (piercing == PiercingStyle.EYEBROW_SEPTUM_LIP || piercing == PiercingStyle.LIP_RING) {
             copyMat(partMat, headMat)
-            Matrix.translateM(partMat, 0, 0f, -0.055f, 0.082f)
+            Matrix.translateM(partMat, 0, 0f, -0.062f, 0.092f)
             Matrix.rotateM(partMat, 0, 90f, 0f, 0f, 1f)
             Matrix.scaleM(partMat, 0, 0.009f, 0.006f, 0.009f)
             shader.drawMesh(meshes.ring, vpMatrix, partMat, silverCol, specular = 0.95f)
@@ -628,7 +629,7 @@ internal class SimHeadAndHairRenderer(
         // Side nostril stud
         if (piercing == PiercingStyle.NOSE_STUD) {
             copyMat(partMat, headMat)
-            Matrix.translateM(partMat, 0, -0.010f * noseSize, -0.016f, 0.086f * (0.94f + 0.06f * noseSize))
+            Matrix.translateM(partMat, 0, -0.011f * noseSize, -0.024f, 0.102f * (0.94f + 0.06f * noseSize))
             Matrix.scaleM(partMat, 0, 0.0038f, 0.0038f, 0.0038f)
             shader.drawMesh(meshes.sphere, vpMatrix, partMat, silverCol, specular = 0.96f, emission = 0.2f)
         }
@@ -775,63 +776,66 @@ internal class SimHeadAndHairRenderer(
         Matrix.rotateM(swayMat, 0, strideLag + breezeSway * 0.5f, 1f, 0f, 0f)
         Matrix.rotateM(swayMat, 0, breezeSway, 0f, 0f, 1f)
 
-        // Fitted crown & hairline cap hugging skull cleanly (eliminates balloon helmet look)
+        // Full crown & hairline cap covering entire top/back of skull cleanly (no bald patch, leaves forehead & eyes open)
+        val capW = 0.190f * faceR * volumeMult
+        val capH = 0.196f
+        val capD = 0.210f * volumeMult
         copyMat(partMat, headMat)
-        Matrix.translateM(partMat, 0, 0f, 0.032f, -0.014f)
-        Matrix.scaleM(partMat, 0, 0.160f * faceR * volumeMult, 0.160f, 0.186f * volumeMult)
-        shader.drawMesh(meshes.sculptedHead, vpMatrix, partMat, hair, specular = 0.24f, rimStrength = 0.18f)
+        Matrix.translateM(partMat, 0, 0f, 0.026f, -0.022f)
+        Matrix.scaleM(partMat, 0, capW, capH, capD)
+        shader.drawMesh(meshes.sculptedHead, vpMatrix, partMat, hair, specular = 0.16f, rimStrength = 0.14f)
 
-        // Subtle middle-parted crown lift (tighter to skull so silhouette stays natural)
+        // Smooth middle-parted crown volume hugging upper skull so no scalp peeks through
         for (side in floatArrayOf(-1f, 1f)) {
             copyMat(partMat, headMat)
-            Matrix.translateM(partMat, 0, side * 0.038f * faceR, 0.074f, 0.008f)
-            Matrix.rotateM(partMat, 0, side * -14f, 0f, 0f, 1f)
-            Matrix.scaleM(partMat, 0, 0.076f * faceR * volumeMult, 0.052f, 0.148f)
-            shader.drawMesh(meshes.sphere, vpMatrix, partMat, hairHi, specular = 0.28f, rimStrength = 0.18f)
+            Matrix.translateM(partMat, 0, side * 0.036f * faceR, 0.082f, -0.010f)
+            Matrix.rotateM(partMat, 0, side * -12f, 0f, 0f, 1f)
+            Matrix.scaleM(partMat, 0, 0.098f * faceR * volumeMult, 0.056f, 0.172f * volumeMult)
+            shader.drawMesh(meshes.sphere, vpMatrix, partMat, hairHi, specular = 0.18f, rimStrength = 0.14f)
         }
 
         when (appearance.hairStyle) {
             "WAVY", "BANGS", "LONG", "STRAIGHT" -> {
                 val isCurlyLike = texEnum == HairTexture.CURLY
                 val isStraight = appearance.hairStyle == "STRAIGHT" || texEnum == HairTexture.STRAIGHT
-                val drapeH = (if (appearance.hairStyle == "LONG" || appearance.hairStyle == "WAVY") 0.35f else 0.30f) * lenMult
+                val drapeH = (if (appearance.hairStyle == "LONG" || appearance.hairStyle == "WAVY") 0.34f else 0.29f) * lenMult
                 val sideLockH = 0.28f * lenMult
 
                 // Flowing back cascade (follows swayMat for natural movement!)
                 copyMat(partMat, swayMat)
-                Matrix.translateM(partMat, 0, 0f, 0.03f - drapeH * 0.42f, -0.066f)
+                Matrix.translateM(partMat, 0, 0f, 0.03f - drapeH * 0.42f, -0.068f)
                 Matrix.scaleM(
                     partMat, 0,
-                    0.225f * faceR * volumeMult,
+                    0.228f * faceR * volumeMult,
                     drapeH,
-                    if (isStraight) 0.115f else 0.145f * volumeMult
+                    if (isStraight) 0.115f else 0.142f * volumeMult
                 )
-                shader.drawMesh(meshes.hairCurtainWave, vpMatrix, partMat, hairDark, specular = 0.26f, rimStrength = 0.22f)
+                shader.drawMesh(meshes.hairCurtainWave, vpMatrix, partMat, hairDark, specular = 0.18f, rimStrength = 0.18f)
 
-                // Secondary layered back locks for Sims 4 strand silhouette
+                // Secondary layered back locks framing shoulders
                 for (side in floatArrayOf(-1f, 1f)) {
                     copyMat(partMat, swayMat)
-                    Matrix.translateM(partMat, 0, side * 0.082f * faceR * volumeMult, -0.02f - drapeH * 0.34f, -0.038f)
-                    Matrix.rotateM(partMat, 0, side * 6f, 0f, 0f, 1f)
-                    Matrix.scaleM(partMat, 0, 0.072f * volumeMult, drapeH * 0.92f, 0.086f * volumeMult)
-                    shader.drawMesh(meshes.hairLock, vpMatrix, partMat, hair, specular = 0.32f, rimStrength = 0.24f)
+                    Matrix.translateM(partMat, 0, side * 0.084f * faceR * volumeMult, -0.02f - drapeH * 0.34f, -0.036f)
+                    Matrix.rotateM(partMat, 0, side * 5f, 0f, 0f, 1f)
+                    Matrix.scaleM(partMat, 0, 0.068f * volumeMult, drapeH * 0.90f, 0.086f * volumeMult)
+                    shader.drawMesh(meshes.hairLock, vpMatrix, partMat, hair, specular = 0.20f, rimStrength = 0.18f)
 
-                    // Rich face-framing front/shoulder wavy locks (signature look!)
+                    // Face-framing side locks hugging temples & jawline smoothly (no protruding side tubes)
                     copyMat(partMat, swayMat)
-                    Matrix.translateM(partMat, 0, side * 0.078f * faceR, 0.015f - sideLockH * 0.40f, 0.038f)
-                    Matrix.rotateM(partMat, 0, side * -5f, 0f, 0f, 1f)
-                    Matrix.scaleM(partMat, 0, if (isCurlyLike) 0.068f else 0.056f, sideLockH, 0.064f)
-                    shader.drawMesh(meshes.hairLock, vpMatrix, partMat, hairHi, specular = 0.34f, rimStrength = 0.24f)
+                    Matrix.translateM(partMat, 0, side * 0.081f * faceR, 0.008f - sideLockH * 0.40f, 0.012f)
+                    Matrix.rotateM(partMat, 0, side * -3f, 0f, 0f, 1f)
+                    Matrix.scaleM(partMat, 0, if (isCurlyLike) 0.056f else 0.044f, sideLockH, 0.072f)
+                    shader.drawMesh(meshes.hairLock, vpMatrix, partMat, hairHi, specular = 0.22f, rimStrength = 0.18f)
                 }
 
-                // Curtain bangs or Wispy forehead curls
+                // Curtain bangs kept neatly above eyebrows
                 if (appearance.hairStyle == "BANGS") {
                     for (side in floatArrayOf(-1f, 1f)) {
                         copyMat(partMat, headMat)
-                        Matrix.translateM(partMat, 0, side * 0.038f * faceR, 0.052f, 0.076f)
+                        Matrix.translateM(partMat, 0, side * 0.038f * faceR, 0.066f, 0.076f)
                         Matrix.rotateM(partMat, 0, side * -18f, 0f, 0f, 1f)
-                        Matrix.scaleM(partMat, 0, 0.048f, 0.068f, 0.026f)
-                        shader.drawMesh(meshes.hairLock, vpMatrix, partMat, hairHi, specular = 0.32f)
+                        Matrix.scaleM(partMat, 0, 0.048f, 0.058f, 0.024f)
+                        shader.drawMesh(meshes.hairLock, vpMatrix, partMat, hairHi, specular = 0.22f)
                     }
                 }
             }

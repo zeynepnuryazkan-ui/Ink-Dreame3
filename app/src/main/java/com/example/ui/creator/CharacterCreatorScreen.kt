@@ -1,6 +1,8 @@
 package com.example.ui.creator
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -61,9 +63,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.rememberCoroutineScope
 import com.example.data.model.BodyFrame
 import com.example.data.model.ClothingPreference
 import com.example.data.model.GenderIdentity
@@ -82,7 +86,12 @@ import com.example.data.model.buildReferenceFashionIconAppearance
 import com.example.data.model.randomizeAppearance
 import com.example.data.model.toAppearanceParams
 import com.example.ui.gl.CharacterCreatorGLView
+import com.example.ui.gl.FilamentGlbCharacterView
+import com.example.ui.gl.GlbCharacterStorage
 import com.example.ui.gl.SimAppearanceParams
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.InkNavy
@@ -192,6 +201,9 @@ fun CharacterCreatorScreen(
         )
     }
 
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     var selectedTab by remember { mutableStateOf(StudioTab.IDENTITY) }
     var cameraPreset by remember { mutableStateOf(StudioCameraPreset.FULL_BODY) }
     var cameraPresetTick by remember { mutableIntStateOf(0) }
@@ -203,10 +215,42 @@ fun CharacterCreatorScreen(
     var undoStack by remember { mutableStateOf(emptyList<SimAppearanceParams>()) }
     var randomSeed by remember { mutableIntStateOf(100) }
 
+    var availableGlbModels by remember { mutableStateOf(GlbCharacterStorage.listAllGlbModels(context)) }
+    var glbAnimations by remember { mutableStateOf(emptyList<String>()) }
+    var selectedGlbAnimIdx by remember { mutableIntStateOf(0) }
+    var glbLoading by remember { mutableStateOf(false) }
+    var glbStatusMsg by remember { mutableStateOf<String?>(null) }
+    var glbErrorMsg by remember { mutableStateOf<String?>(null) }
+
     fun updateAppear(next: SimAppearanceParams) {
         if (next == appear) return
         undoStack = (undoStack + appear).takeLast(16)
         appear = next
+    }
+
+    val glbPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            glbLoading = true
+            glbErrorMsg = null
+            glbStatusMsg = "Model doğrulanıyor..."
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    GlbCharacterStorage.importGlbFromUri(context, uri)
+                }
+                res.onSuccess { entry ->
+                    availableGlbModels = GlbCharacterStorage.listAllGlbModels(context)
+                    selectedGlbAnimIdx = 0
+                    glbStatusMsg = "\"${entry.displayName}\" yüklendi ve Filament PBR ile aktif edildi."
+                    updateAppear(appear.copy(glbModelId = entry.id))
+                }.onFailure { err ->
+                    glbLoading = false
+                    glbStatusMsg = null
+                    glbErrorMsg = err.message ?: "Seçilen dosya yüklenemedi."
+                }
+            }
+        }
     }
 
     fun focusShoesCamera() {
@@ -280,17 +324,60 @@ fun CharacterCreatorScreen(
                 .fillMaxWidth()
                 .height(if (expandedPreview) 410.dp else 320.dp)
         ) {
-            CharacterCreatorGLView(
-                appearance = appear,
-                cameraPreset = cameraPreset,
-                cameraPresetTick = cameraPresetTick,
-                cameraZoom = cameraZoom,
-                poseAnimation = poseAnimation,
-                lightingMode = lightingMode,
-                expressionPreview = expressionPreview,
-                onZoomChanged = { cameraZoom = it },
-                modifier = Modifier.fillMaxSize()
-            )
+            if (appear.glbModelId.isNotBlank()) {
+                FilamentGlbCharacterView(
+                    modelId = appear.glbModelId,
+                    cameraPreset = cameraPreset,
+                    cameraPresetTick = cameraPresetTick,
+                    cameraZoom = cameraZoom,
+                    lightingMode = lightingMode,
+                    selectedAnimationIndex = selectedGlbAnimIdx,
+                    onAnimationsLoaded = { list ->
+                        glbAnimations = list
+                        if (selectedGlbAnimIdx >= list.size) selectedGlbAnimIdx = 0
+                    },
+                    onLoadingChanged = { glbLoading = it },
+                    onError = { err -> glbErrorMsg = err },
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (glbLoading) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = InkNavy.copy(alpha = 0.88f),
+                        modifier = Modifier.align(Alignment.Center)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                color = BrassGold,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Filament .glb yükleniyor...",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ParchmentLight,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            } else {
+                CharacterCreatorGLView(
+                    appearance = appear,
+                    cameraPreset = cameraPreset,
+                    cameraPresetTick = cameraPresetTick,
+                    cameraZoom = cameraZoom,
+                    poseAnimation = poseAnimation,
+                    lightingMode = lightingMode,
+                    expressionPreview = expressionPreview,
+                    onZoomChanged = { cameraZoom = it },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
             // Header bar (Title + optional Back button in edit mode)
             Row(
@@ -591,6 +678,40 @@ fun CharacterCreatorScreen(
         ) {
             when (selectedTab) {
                 StudioTab.IDENTITY -> {
+                    GlbModelSelectorCard(
+                        activeGlbModelId = appear.glbModelId,
+                        availableModels = availableGlbModels,
+                        animations = glbAnimations,
+                        selectedAnimationIndex = selectedGlbAnimIdx,
+                        statusMessage = glbStatusMsg,
+                        errorMessage = glbErrorMsg,
+                        onImportGlbClick = {
+                            glbPickerLauncher.launch(arrayOf("model/gltf-binary", "application/octet-stream", "*/*"))
+                        },
+                        onSelectModel = { modelId ->
+                            selectedGlbAnimIdx = 0
+                            glbErrorMsg = null
+                            glbStatusMsg = "Filament PBR modeli değiştirildi."
+                            updateAppear(appear.copy(glbModelId = modelId))
+                        },
+                        onDeleteImportedModel = { modelId ->
+                            GlbCharacterStorage.deleteImportedGlb(context, modelId)
+                            availableGlbModels = GlbCharacterStorage.listAllGlbModels(context)
+                            if (appear.glbModelId == modelId) {
+                                glbAnimations = emptyList()
+                                updateAppear(appear.copy(glbModelId = ""))
+                            }
+                            glbStatusMsg = "İçe aktarılan model silindi."
+                        },
+                        onSelectAnimation = { selectedGlbAnimIdx = it },
+                        onUseBuiltIn3D = {
+                            glbErrorMsg = null
+                            glbStatusMsg = "Yerleşik 3D karaktere dönüldü."
+                            glbAnimations = emptyList()
+                            updateAppear(appear.copy(glbModelId = ""))
+                        }
+                    )
+
                     // Saved Characters Manager when multiple characters exist or in edit mode
                     if (isEditMode && savedCharacters.isNotEmpty()) {
                         StudioSectionTitle("Kayıtlı Karakterlerin (${savedCharacters.size})")

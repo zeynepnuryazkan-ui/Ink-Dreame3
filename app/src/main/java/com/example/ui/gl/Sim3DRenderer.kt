@@ -76,7 +76,8 @@ data class SimAppearanceParams(
     val eyebrowColor: String = "",
     val lipGloss: Boolean = true,
     val eyelinerOn: Boolean = false,
-    val blushOn: Boolean = false
+    val blushOn: Boolean = false,
+    val glbModelId: String = ""
 ) {
     fun toJsonString(): String {
         val obj = JSONObject()
@@ -128,6 +129,7 @@ data class SimAppearanceParams(
         obj.put("lipGloss", lipGloss)
         obj.put("eyelinerOn", eyelinerOn)
         obj.put("blushOn", blushOn)
+        obj.put("glbModelId", glbModelId)
         return obj.toString()
     }
 }
@@ -381,17 +383,17 @@ class Sim3DRenderer(
 
         // Skin collarbones, shoulders & midriff base (natural anatomy beneath layered garments)
         if (isMidriff) {
-            // Single continuous anatomical skin torso so waist, ribs, chest & collarbones have zero seams
+            // Single continuous anatomical skin torso with soft natural lighting
             copyMat(partMat, spineMat)
             Matrix.translateM(partMat, 0, 0f, 0.235f + breath * 0.5f, 0f)
             Matrix.scaleM(partMat, 0, chestW, 0.49f, chestD)
-            shader.drawMesh(torsoMesh, vpMatrix, partMat, skin, specular = 0.14f, skinSubsurface = 0.34f, rimStrength = 0.14f)
+            shader.drawMesh(torsoMesh, vpMatrix, partMat, skin, specular = 0.06f, skinSubsurface = 0.36f, rimStrength = 0.10f)
 
-            // Fitted sweetheart crop top wrapping cleanly around bust & upper ribs
+            // Fitted crop top wrapping smoothly over bust & ribs (matte cotton feel)
             copyMat(partMat, spineMat)
-            Matrix.translateM(partMat, 0, 0f, 0.290f + breath * 0.6f, 0.003f)
-            Matrix.scaleM(partMat, 0, chestW * 1.045f, 0.205f, chestD * 1.095f)
-            shader.drawMesh(torsoMesh, vpMatrix, partMat, topCol, specular = 0.12f)
+            Matrix.translateM(partMat, 0, 0f, 0.305f + breath * 0.6f, 0.002f)
+            Matrix.scaleM(partMat, 0, chestW * 1.022f, 0.245f, chestD * 1.045f)
+            shader.drawMesh(torsoMesh, vpMatrix, partMat, topCol, specular = 0.05f)
         } else {
             val baseGarmentCol = if (resolvedTop == TopStyle.BLAZER || resolvedTop == TopStyle.VEST) topCol else outerCol
             // Full anatomical torso in primary shirt/sweater/dress color
@@ -454,8 +456,8 @@ class Sim3DRenderer(
         drawBagAccessory(vpMatrix, bagEnum, chestW, chestD, hipW, customBagCol, breath, motionSway)
 
         // --- ARMS & SCULPTED HANDS WITH FINGERS + RINGS ---
-        val shoulderX = chestW * 0.465f
-        val shoulderY = 0.435f + breath
+        val shoulderX = chestW * 0.425f
+        val shoulderY = 0.425f + breath
         val armSwingL = when {
             isSleeping -> 4f
             isSeated -> -22f
@@ -534,8 +536,8 @@ class Sim3DRenderer(
             else -> sin(timeSec * 0.7f) * 2.6f
         }
         val headCounterPitch = -torsoTilt * 0.55f + headNodX
-        // Seat head slightly lower onto neck so adult proportions feel grounded and natural
-        Matrix.translateM(headMat, 0, neckMat, 0, 0f, 0.166f, 0.008f)
+        // Seat head solidly onto neck so adult proportions feel grounded and natural
+        Matrix.translateM(headMat, 0, neckMat, 0, 0f, 0.158f, 0.006f)
         Matrix.rotateM(headMat, 0, headTurnY, 0f, 1f, 0f)
         Matrix.rotateM(headMat, 0, headCounterPitch, 1f, 0f, 0f)
 
@@ -614,11 +616,11 @@ class Sim3DRenderer(
     ) {
         when (topStyle) {
             TopStyle.CARDIGAN_LAYER -> {
-                // Chunky open knit cardigan draped around back, shoulders & sides leaving crop top visible in front
+                // Fitted open knit cardigan draped cleanly around shoulders & ribs
                 copyMat(partMat, spineMat)
-                Matrix.translateM(partMat, 0, 0f, 0.225f + breath * 0.5f, -0.014f)
-                Matrix.scaleM(partMat, 0, chestW * 1.16f, 0.44f, chestD * 1.18f)
-                shader.drawMesh(meshes.openCardigan, vpMatrix, partMat, outerCol, specular = 0.09f)
+                Matrix.translateM(partMat, 0, 0f, 0.228f + breath * 0.5f, -0.012f)
+                Matrix.scaleM(partMat, 0, chestW * 1.09f, 0.44f, chestD * 1.09f)
+                shader.drawMesh(meshes.openCardigan, vpMatrix, partMat, outerCol, specular = 0.05f)
             }
             TopStyle.TRENCH -> {
                 copyMat(partMat, pelvisMat)
@@ -684,30 +686,30 @@ class Sim3DRenderer(
         when (necklace) {
             NecklaceStyle.NONE -> Unit
             NecklaceStyle.CHOKER_CROSS -> {
-                // Black velvet choker around mid-neck
+                // Black velvet choker lying FLAT around mid-neck (meshes.ring is already in XZ plane!)
                 copyMat(partMat, spineMat)
-                Matrix.translateM(partMat, 0, 0f, 0.518f + breath, 0.005f)
-                Matrix.rotateM(partMat, 0, 90f, 1f, 0f, 0f)
-                Matrix.scaleM(partMat, 0, 0.108f * build, 0.102f * build, 0.028f)
-                shader.drawMesh(meshes.ring, vpMatrix, partMat, chokerCol, specular = 0.18f)
+                Matrix.translateM(partMat, 0, 0f, 0.525f + breath, 0.002f)
+                Matrix.scaleM(partMat, 0, 0.106f * build, 0.044f, 0.100f * build)
+                shader.drawMesh(meshes.ring, vpMatrix, partMat, chokerCol, specular = 0.12f)
 
-                // Silver delicate chain drape & metallic cross pendant resting on sternum
+                // Delicate silver cross pendant resting on sternum
                 copyMat(partMat, spineMat)
-                Matrix.translateM(partMat, 0, 0f, 0.460f + breath, 0.068f * (chestD / 0.21f))
-                Matrix.scaleM(partMat, 0, 0.010f, 0.046f, 0.008f)
-                shader.drawMesh(meshes.cube, vpMatrix, partMat, silverCol, specular = 0.92f)
+                Matrix.translateM(partMat, 0, 0f, 0.456f + breath, 0.058f * (chestD / 0.21f))
+                Matrix.scaleM(partMat, 0, 0.009f, 0.042f, 0.007f)
+                shader.drawMesh(meshes.cube, vpMatrix, partMat, silverCol, specular = 0.90f)
 
                 copyMat(partMat, spineMat)
-                Matrix.translateM(partMat, 0, 0f, 0.470f + breath, 0.069f * (chestD / 0.21f))
-                Matrix.scaleM(partMat, 0, 0.030f, 0.008f, 0.008f)
-                shader.drawMesh(meshes.cube, vpMatrix, partMat, silverCol, specular = 0.92f)
+                Matrix.translateM(partMat, 0, 0f, 0.466f + breath, 0.059f * (chestD / 0.21f))
+                Matrix.scaleM(partMat, 0, 0.028f, 0.008f, 0.007f)
+                shader.drawMesh(meshes.cube, vpMatrix, partMat, silverCol, specular = 0.90f)
             }
             NecklaceStyle.GOLD_CHAIN -> {
+                // Gold chain draped gently across collarbone (no vertical torus flip!)
                 copyMat(partMat, spineMat)
-                Matrix.translateM(partMat, 0, 0f, 0.465f + breath, 0.028f)
-                Matrix.rotateM(partMat, 0, 72f, 1f, 0f, 0f)
-                Matrix.scaleM(partMat, 0, 0.135f * build, 0.130f * build, 0.022f)
-                shader.drawMesh(meshes.ring, vpMatrix, partMat, goldCol, specular = 0.90f)
+                Matrix.translateM(partMat, 0, 0f, 0.468f + breath, 0.018f)
+                Matrix.rotateM(partMat, 0, 14f, 1f, 0f, 0f)
+                Matrix.scaleM(partMat, 0, 0.132f * build, 0.024f, 0.126f * build)
+                shader.drawMesh(meshes.ring, vpMatrix, partMat, goldCol, specular = 0.88f)
             }
             NecklaceStyle.PEARL -> {
                 for (i in -3..3) {
@@ -872,31 +874,31 @@ class Sim3DRenderer(
         Matrix.rotateM(limbMat, 0, outZDeg, 0f, 0f, 1f)
         Matrix.rotateM(limbMat, 0, swingXDeg, 1f, 0f, 0f)
 
-        // Rounded shoulder joint
+        // Rounded shoulder joint blended tightly into torso
         copyMat(partMat, limbMat)
-        Matrix.scaleM(partMat, 0, 0.098f * build, 0.098f, 0.096f * build)
-        shader.drawMesh(meshes.sphere, vpMatrix, partMat, sleeveCol, specular = 0.12f, skinSubsurface = if (sleeveCol === skinCol) 0.30f else 0f)
+        Matrix.scaleM(partMat, 0, 0.082f * build, 0.084f, 0.080f * build)
+        shader.drawMesh(meshes.sphere, vpMatrix, partMat, sleeveCol, specular = 0.06f, skinSubsurface = if (sleeveCol === skinCol) 0.32f else 0f)
 
         // Upper arm
         copyMat(partMat, limbMat)
         Matrix.translateM(partMat, 0, 0f, -upperLen * 0.5f, 0f)
-        val armRad = (if (isKnittedSleeve) 0.102f else 0.084f) * build
+        val armRad = (if (isKnittedSleeve) 0.084f else 0.072f) * build
         Matrix.scaleM(partMat, 0, armRad, upperLen + 0.015f, armRad)
-        shader.drawMesh(meshes.anatomicalLimb, vpMatrix, partMat, sleeveCol, specular = 0.12f, skinSubsurface = if (sleeveCol === skinCol) 0.30f else 0f)
+        shader.drawMesh(meshes.anatomicalLimb, vpMatrix, partMat, sleeveCol, specular = 0.06f, skinSubsurface = if (sleeveCol === skinCol) 0.32f else 0f)
 
         // Elbow joint
         Matrix.translateM(midJointMat, 0, limbMat, 0, 0f, -upperLen, 0f)
         copyMat(partMat, midJointMat)
-        Matrix.scaleM(partMat, 0, armRad * 0.85f, 0.075f, armRad * 0.85f)
-        shader.drawMesh(meshes.sphere, vpMatrix, partMat, cuffCol, specular = 0.12f)
+        Matrix.scaleM(partMat, 0, armRad * 0.84f, 0.070f, armRad * 0.84f)
+        shader.drawMesh(meshes.sphere, vpMatrix, partMat, cuffCol, specular = 0.06f)
 
-        // Forearm (slightly fuller knit cuff at wrist if cardigan/sweater)
+        // Forearm (tapered naturally toward wrist)
         Matrix.rotateM(midJointMat, 0, elbowDeg, 1f, 0f, 0f)
         copyMat(partMat, midJointMat)
         Matrix.translateM(partMat, 0, 0f, -foreLen * 0.5f, 0f)
-        val foreRad = (if (isKnittedSleeve) 0.096f else 0.074f) * build
+        val foreRad = (if (isKnittedSleeve) 0.078f else 0.064f) * build
         Matrix.scaleM(partMat, 0, foreRad, foreLen + 0.015f, foreRad)
-        shader.drawMesh(meshes.anatomicalLimb, vpMatrix, partMat, cuffCol, specular = 0.12f, skinSubsurface = if (cuffCol === skinCol) 0.30f else 0f)
+        shader.drawMesh(meshes.anatomicalLimb, vpMatrix, partMat, cuffCol, specular = 0.06f, skinSubsurface = if (cuffCol === skinCol) 0.32f else 0f)
 
         if (isKnittedSleeve) {
             // Ribbed knit sleeve cuff near wrist

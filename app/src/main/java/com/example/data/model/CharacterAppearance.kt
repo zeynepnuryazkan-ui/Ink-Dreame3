@@ -786,7 +786,8 @@ fun appearanceFromJson(json: String?, fallback: com.example.ui.gl.SimAppearanceP
             eyebrowColor = obj.optString("eyebrowColor", fallback.eyebrowColor),
             lipGloss = b("lipGloss", fallback.lipGloss),
             eyelinerOn = b("eyelinerOn", fallback.eyelinerOn),
-            blushOn = b("blushOn", fallback.blushOn)
+            blushOn = b("blushOn", fallback.blushOn),
+            glbModelId = obj.optString("glbModelId", fallback.glbModelId)
         )
     }.getOrDefault(fallback)
 }
