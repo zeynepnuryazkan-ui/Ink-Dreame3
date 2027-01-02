@@ -290,6 +290,7 @@ private fun AuthenticatedGameHost(
     }
 
     val profileState by gameViewModel.profileState.collectAsStateWithLifecycle()
+    val cloudGateState by gameViewModel.cloudGateState.collectAsStateWithLifecycle()
     val isCreating by gameViewModel.isCreatingCharacter.collectAsStateWithLifecycle()
     val creatorError by gameViewModel.creatorError.collectAsStateWithLifecycle()
     var reconnectingGoogle by remember { mutableStateOf(false) }
@@ -363,9 +364,15 @@ private fun AuthenticatedGameHost(
                 AccountBackupDialog(
                     userId = currentUserId,
                     isCloudConnected = cloudRepository != null,
+                    cloudGateState = cloudGateState,
                     repository = repository,
                     onManualCloudSync = if (cloudRepository != null) {
                         { gameViewModel.syncCloudBackupNow() }
+                    } else {
+                        null
+                    },
+                    onRetryCloudConnection = if (cloudRepository != null) {
+                        { gameViewModel.retryCloudAccountLoad() }
                     } else {
                         null
                     },

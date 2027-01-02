@@ -250,7 +250,7 @@ sealed interface ProfileUiState {
     ) : ProfileUiState
 }
 
-private sealed interface CloudGateState {
+sealed interface CloudGateState {
     data object Checking : CloudGateState
     data object Verified : CloudGateState
     data class OfflineFallback(val notice: String) : CloudGateState
@@ -380,6 +380,7 @@ class GameViewModel(
     private val _cloudGateState = MutableStateFlow<CloudGateState>(
         if (isCloudAccount) CloudGateState.Checking else CloudGateState.Verified
     )
+    val cloudGateState: StateFlow<CloudGateState> = _cloudGateState.asStateFlow()
 
     val profileState: StateFlow<ProfileUiState> = combine(
         repository.observeProfile(currentUserId),
@@ -1181,7 +1182,8 @@ class GameViewModel(
             _cloudRepositoryFlow.value = newCloudRepository
         }
         val gate = _cloudGateState.value
-        val needsVerify = isCloudAccount && (
+        val alreadyVerifyingSameRepo = cloudVerifyJob?.isActive == true && prevCloud === newCloudRepository
+        val needsVerify = isCloudAccount && !alreadyVerifyingSameRepo && (
             !cloudVerifiedWritable ||
                 gate !is CloudGateState.Verified ||
                 (prevCloud == null && newCloudRepository != null)
@@ -1222,7 +1224,53 @@ class GameViewModel(
         val furnRes: Result<List<PlacedFurniture>>,
         val wallsRes: Result<List<HomeWallSegment>>,
         val msRes: Result<List<Manuscript>>
-    )
+    ) {
+        fun firstFailure(): Throwable? = listOf(
+            profileRes,
+            charsRes,
+            invRes,
+            furnRes,
+            wallsRes,
+            msRes
+        ).firstOrNull { it.isFailure }?.exceptionOrNull()
+    }
+
+    private suspend fun fetchCloudHydrationSnapshot(
+        cloud: CloudMultiplayerRepository
+    ): CloudHydrationSnapshot = coroutineScope {
+        val p = async { cloud.fetchUserProfile() }
+        val c = async { cloud.fetchSavedCharacters() }
+        val i = async { cloud.fetchInventoryItems() }
+        val f = async { cloud.fetchHomeFurniture() }
+        val w = async { cloud.fetchHomeWalls() }
+        val m = async { cloud.fetchManuscripts() }
+        CloudHydrationSnapshot(
+            profileRes = p.await(),
+            charsRes = c.await(),
+            invRes = i.await(),
+            furnRes = f.await(),
+            wallsRes = w.await(),
+            msRes = m.await()
+        )
+    }
+
+    private fun friendlyCloudError(err: Throwable): String {
+        val fsErr = generateSequence(err) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        return when (fsErr?.code) {
+            FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                "Firestore erişim izni reddedildi (PERMISSION_DENIED)."
+            FirebaseFirestoreException.Code.UNAUTHENTICATED ->
+                "Google oturum doğrulaması yenilenmeli (UNAUTHENTICATED)."
+            FirebaseFirestoreException.Code.UNAVAILABLE,
+            FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
+                "İnternet veya sunucu bağlantısı geçici olarak kurulamadı (${fsErr.code.name})."
+            FirebaseFirestoreException.Code.NOT_FOUND ->
+                "Bulut veritabanı bulunamadı (${fsErr.code.name})."
+            else -> err.localizedMessage ?: fsErr?.code?.name ?: "Sunucu yanıt vermedi."
+        }
+    }
 
     private fun verifyAndHydrateCloudAccount(force: Boolean = false) {
         if (!force && cloudVerifyJob?.isActive == true) return
@@ -1256,47 +1304,37 @@ class GameViewModel(
                     return@launch
                 }
 
-                val snapshot = coroutineScope {
-                    val p = async { cloud.fetchUserProfile() }
-                    val c = async { cloud.fetchSavedCharacters() }
-                    val i = async { cloud.fetchInventoryItems() }
-                    val f = async { cloud.fetchHomeFurniture() }
-                    val w = async { cloud.fetchHomeWalls() }
-                    val m = async { cloud.fetchManuscripts() }
-                    CloudHydrationSnapshot(
-                        profileRes = p.await(),
-                        charsRes = c.await(),
-                        invRes = i.await(),
-                        furnRes = f.await(),
-                        wallsRes = w.await(),
-                        msRes = m.await()
-                    )
+                cloud.warmAuthSession(forceRefresh = false)
+                var snapshot = fetchCloudHydrationSnapshot(cloud)
+                var firstFailure = snapshot.firstFailure()
+                if (firstFailure != null) {
+                    Log.w(TAG, "Initial cloud fetch failed, refreshing token and retrying once: ${firstFailure.localizedMessage}")
+                    cloud.warmAuthSession(forceRefresh = true)
+                    delay(850L)
+                    snapshot = fetchCloudHydrationSnapshot(cloud)
+                    firstFailure = snapshot.firstFailure()
                 }
 
-                val firstFailure = listOf(
-                    snapshot.profileRes,
-                    snapshot.charsRes,
-                    snapshot.invRes,
-                    snapshot.furnRes,
-                    snapshot.wallsRes,
-                    snapshot.msRes
-                ).firstOrNull { it.isFailure }?.exceptionOrNull()
-
                 if (firstFailure != null) {
-                    val errText = firstFailure.localizedMessage ?: "Sunucu yanıt vermedi."
+                    val errText = friendlyCloudError(firstFailure)
+                    val fsCode = generateSequence(firstFailure) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                        ?.code
+                    val needsReauth = fsCode == FirebaseFirestoreException.Code.UNAUTHENTICATED
                     Log.w(TAG, "Cloud verification fetch failed: $errText", firstFailure)
                     if (hasLocal) {
                         _cloudGateState.value = CloudGateState.OfflineFallback(
-                            "Bulut kayıtlarına geçici olarak ulaşılamadı ($errText). Mevcut yerel verilerin korunuyor."
+                            "Bulut bağlantısı kurulamadı: $errText Mevcut yerel verilerin korunuyor (üzerine yazma kapalı)."
                         )
                         showToast(
-                            "Bulut bağlantısı kurulamadı. Yerel verilerin korunuyor (üzerine yazma kapalı).",
+                            "Bulut eşitleme uyarısı: $errText Yerel verilerin korunuyor.",
                             "#C99A4E"
                         )
                     } else {
                         _cloudGateState.value = CloudGateState.BlockedError(
                             message = "Firebase verileri yüklenemedi ($errText). Mevcut hesabının korunması için yeni profil oluşturulmadı.",
-                            requiresGoogleSignIn = false
+                            requiresGoogleSignIn = needsReauth
                         )
                     }
                     return@launch
@@ -1354,11 +1392,13 @@ class GameViewModel(
     fun syncCloudBackupNow() {
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
         if (isCloudAccount && !cloudVerifiedWritable) {
-            showToast("Bulut verileri henüz doğrulanmadığı için eşitleme bekliyor.", "#C99A4E")
+            showToast("Bulut bağlantısı yeniden doğrulanıyor...", "#2F6E7E")
+            verifyAndHydrateCloudAccount(force = true)
             return
         }
         viewModelScope.launch {
             syncCloudEconomyNow(force = true, fallbackProfile = profile)
+            showToast("Bulut yedeklemesi güncellendi.", "#2F6E7E")
         }
     }
 

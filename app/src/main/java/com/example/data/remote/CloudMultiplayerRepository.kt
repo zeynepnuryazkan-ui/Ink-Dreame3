@@ -32,6 +32,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
@@ -122,6 +123,8 @@ data class CloudSavedCharacterDoc(
     val careerId: String = "WRITER",
     val personalityTraits: String = "",
     val appearanceJson: String = "",
+    @get:PropertyName("isActive")
+    @PropertyName("isActive")
     val isActive: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -409,6 +412,17 @@ class CloudMultiplayerRepository(
         return uid
     }
 
+    suspend fun warmAuthSession(forceRefresh: Boolean = false) {
+        val user = auth.currentUser ?: return
+        try {
+            user.getIdToken(forceRefresh).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Non-fatal: let subsequent Firestore call surface the concrete exception if offline/expired.
+        }
+    }
+
     // --- Real-Time Cross-Platform Observers (Android APK <-> Apple Web) ---
 
     fun observeOnlinePlayers(): Flow<List<PlayerPresence>> = flow {
@@ -547,9 +561,9 @@ class CloudMultiplayerRepository(
             val existingSnap = ref.get().await()
             val safeFullName = profile.fullName.trim().take(60).ifBlank { "Yazar" }
             val safePenName = profile.penName.trim().take(60).ifBlank { "Yazar" }
-            val safePosX = posX.toDouble().coerceIn(-200.0, 200.0)
-            val safePosZ = posZ.toDouble().coerceIn(-200.0, 200.0)
-            val safeFacing = facing.toDouble().coerceIn(-200.0, 200.0)
+            val safePosX = posX.takeIf { it.isFinite() }?.toDouble()?.coerceIn(-200.0, 200.0) ?: 0.0
+            val safePosZ = posZ.takeIf { it.isFinite() }?.toDouble()?.coerceIn(-200.0, 200.0) ?: 0.0
+            val safeFacing = facing.takeIf { it.isFinite() }?.toDouble()?.coerceIn(-200.0, 200.0) ?: 0.0
             if (existingSnap.exists()) {
                 val updates = mapOf<String, Any>(
                     "fullName" to safeFullName,
@@ -620,9 +634,9 @@ class CloudMultiplayerRepository(
             docPath = ref.path
             val safeFullName = profile.fullName.trim().take(60).ifBlank { "Yazar" }
             val safePenName = profile.penName.trim().take(60).ifBlank { "Yazar" }
-            val safePosX = posX.toDouble().coerceIn(-200.0, 200.0)
-            val safePosZ = posZ.toDouble().coerceIn(-200.0, 200.0)
-            val safeFacing = facing.toDouble().coerceIn(-200.0, 200.0)
+            val safePosX = posX.takeIf { it.isFinite() }?.toDouble()?.coerceIn(-200.0, 200.0) ?: 0.0
+            val safePosZ = posZ.takeIf { it.isFinite() }?.toDouble()?.coerceIn(-200.0, 200.0) ?: 0.0
+            val safeFacing = facing.takeIf { it.isFinite() }?.toDouble()?.coerceIn(-200.0, 200.0) ?: 0.0
             val payload = mapOf<String, Any>(
                 "userId" to uid,
                 "fullName" to safeFullName,

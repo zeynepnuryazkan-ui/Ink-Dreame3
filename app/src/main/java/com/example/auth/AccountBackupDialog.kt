@@ -52,12 +52,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
+import com.example.ui.CloudGateState
+
 @Composable
 internal fun AccountBackupDialog(
     userId: String,
     isCloudConnected: Boolean,
+    cloudGateState: CloudGateState,
     repository: LocalInkDreamsRepository,
     onManualCloudSync: (() -> Unit)?,
+    onRetryCloudConnection: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -175,19 +179,37 @@ internal fun AccountBackupDialog(
                     color = ParchmentLight.copy(alpha = 0.88f),
                     style = MaterialTheme.typography.bodySmall
                 )
+                val isOfflineFallback = cloudGateState is CloudGateState.OfflineFallback
+                val cloudBannerColor = when {
+                    !isCloudConnected -> MarmaraTeal.copy(alpha = 0.16f)
+                    isOfflineFallback -> Terracotta.copy(alpha = 0.25f)
+                    else -> MarmaraTeal.copy(alpha = 0.22f)
+                }
+                val cloudBannerBorder = if (isOfflineFallback) {
+                    Terracotta.copy(alpha = 0.75f)
+                } else {
+                    MarmaraTeal.copy(alpha = 0.6f)
+                }
                 Surface(
-                    color = MarmaraTeal.copy(alpha = 0.22f),
-                    border = BorderStroke(1.dp, MarmaraTeal.copy(alpha = 0.6f)),
+                    color = cloudBannerColor,
+                    border = BorderStroke(1.dp, cloudBannerBorder),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = if (isCloudConnected) {
-                            "Bulut yedekleme aktif: Google hesabınla paran, envanterin ve evin Firebase Firestore'a otomatik yedeklenir."
-                        } else {
-                            "Yerel hesap kullanıyorsun: Android otomatik yedeği açık. Ek güvence için aşağıdan dosya yedeği alabilirsin."
+                        text = when {
+                            !isCloudConnected ->
+                                "Yerel hesap kullanıyorsun: Android otomatik yedeği açık. Ek güvence için aşağıdan dosya yedeği alabilirsin."
+                            cloudGateState is CloudGateState.Checking ->
+                                "Bulut bağlantısı doğrulanıyor..."
+                            cloudGateState is CloudGateState.OfflineFallback ->
+                                cloudGateState.notice
+                            cloudGateState is CloudGateState.BlockedError ->
+                                cloudGateState.message
+                            else ->
+                                "Bulut yedekleme aktif ve doğrulandı: Google hesabınla paran, envanterin, karakterlerin, evin ve kitapların Firebase Firestore'a yedeklenir."
                         },
-                        color = ParchmentLight.copy(alpha = 0.90f),
+                        color = ParchmentLight.copy(alpha = 0.92f),
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                     )
@@ -222,14 +244,35 @@ internal fun AccountBackupDialog(
                     }
                 }
 
-                if (isCloudConnected && onManualCloudSync != null) {
+                if (isOfflineFallback && onRetryCloudConnection != null) {
+                    Button(
+                        onClick = {
+                            errorMsg = null
+                            onRetryCloudConnection()
+                            statusMsg = "Bulut bağlantısı yeniden deneniyor..."
+                        },
+                        enabled = !isBusy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Terracotta,
+                            contentColor = ParchmentLight
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("backup_cloud_retry_button")
+                    ) {
+                        Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Bulut Bağlantısını Yeniden Dene", fontWeight = FontWeight.Bold)
+                    }
+                } else if (isCloudConnected && onManualCloudSync != null) {
                     Button(
                         onClick = {
                             errorMsg = null
                             onManualCloudSync()
-                            statusMsg = "Bulut yedekleme başlatıldı (para, envanter, mobilyalar ve duvarlar eşitleniyor)."
+                            statusMsg = "Bulut eşitlemesi tetiklendi."
                         },
-                        enabled = !isBusy,
+                        enabled = !isBusy && cloudGateState !is CloudGateState.Checking,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MarmaraTeal,
                             contentColor = ParchmentLight
